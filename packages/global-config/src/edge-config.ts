@@ -58,16 +58,24 @@ const getFileSystemEdgeConfig = trace(
     // can't use fs optimizations outside of lambda
     if (!process.env.AWS_LAMBDA_FUNCTION_NAME) return null;
 
-    try {
-      const content = await readFileTraced(
-        `/opt/edge-config/${connectionId}.json`,
-        'utf-8',
-      );
-
-      return cachedJsonParseTraced(connectionId, content) as EmbeddedEdgeConfig;
-    } catch {
-      return null;
+    // The Lambda Layer copy is kept up to date after the deployment, so it is
+    // preferred over the copy embedded in the function files.
+    const paths = [
+      `/opt/edge-config/${connectionId}.json`,
+      `${process.env.LAMBDA_TASK_ROOT || '/var/task'}/___vc/global-config/${connectionId}.json`,
+    ];
+    for (const path of paths) {
+      try {
+        const content = await readFileTraced(path, 'utf-8');
+        return cachedJsonParseTraced(
+          connectionId,
+          content,
+        ) as EmbeddedEdgeConfig;
+      } catch {
+        // Try the next copy.
+      }
     }
+    return null;
   },
   {
     name: 'getFileSystemEdgeConfig',

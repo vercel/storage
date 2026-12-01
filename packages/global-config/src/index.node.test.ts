@@ -516,6 +516,28 @@ describe('createClient', () => {
       (readFile as jest.Mock).mockClear();
     });
 
+    describe('when the layer copy is missing', () => {
+      it('reads the copy embedded in the function files', async () => {
+        (readFile as jest.Mock).mockImplementationOnce(() =>
+          Promise.reject(new Error('ENOENT')),
+        );
+
+        const edgeConfig = createClient(process.env.EDGE_CONFIG);
+        await expect(edgeConfig.get('foo')).resolves.toEqual('bar');
+        expect(fetchMock).toHaveBeenCalledTimes(0);
+        expect(readFile).toHaveBeenNthCalledWith(
+          1,
+          '/opt/edge-config/ecfg-1.json',
+          'utf-8',
+        );
+        expect(readFile).toHaveBeenNthCalledWith(
+          2,
+          '/var/task/___vc/global-config/ecfg-1.json',
+          'utf-8',
+        );
+      });
+    });
+
     describe('get(key)', () => {
       describe('when item exists', () => {
         it('should return the value', async () => {

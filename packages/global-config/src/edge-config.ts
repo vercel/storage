@@ -45,8 +45,30 @@ const cachedJsonParseTraced = trace(
 );
 
 /**
+ * Returns the local copies of a Global Config, in order of preference.
+ */
+function getFileSystemPaths(connectionId: Connection['id']): string[] {
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    // The Lambda Layer copy is kept up to date after the deployment, so it is
+    // preferred over the copy embedded in the function files.
+    return [
+      `/opt/edge-config/${connectionId}.json`,
+      `${process.env.LAMBDA_TASK_ROOT || '/var/task'}/___vc/global-config/${connectionId}.json`,
+    ];
+  }
+  // During a build, Vercel CLI provides the snapshots it embeds into the
+  // deployment's functions.
+  if (process.env.VERCEL_SNAPSHOTS_DIR) {
+    return [
+      `${process.env.VERCEL_SNAPSHOTS_DIR}/global-config/${connectionId}.json`,
+    ];
+  }
+  return [];
+}
+
+/**
  * Reads a Global Config from the local file system.
- * This is used at runtime on serverless functions.
+ * This is used at runtime on serverless functions and during builds.
  */
 const getFileSystemEdgeConfig = trace(
   async function getFileSystemEdgeConfig(
@@ -55,16 +77,8 @@ const getFileSystemEdgeConfig = trace(
   ): Promise<EmbeddedEdgeConfig | null> {
     // can't optimize non-vercel hosted edge configs
     if (connectionType !== 'vercel') return null;
-    // can't use fs optimizations outside of lambda
-    if (!process.env.AWS_LAMBDA_FUNCTION_NAME) return null;
 
-    // The Lambda Layer copy is kept up to date after the deployment, so it is
-    // preferred over the copy embedded in the function files.
-    const paths = [
-      `/opt/edge-config/${connectionId}.json`,
-      `${process.env.LAMBDA_TASK_ROOT || '/var/task'}/___vc/global-config/${connectionId}.json`,
-    ];
-    for (const path of paths) {
+    for (const path of getFileSystemPaths(connectionId)) {
       try {
         const content = await readFileTraced(path, 'utf-8');
         return cachedJsonParseTraced(

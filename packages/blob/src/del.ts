@@ -1,6 +1,6 @@
 import { requestApi } from './api';
 import type { BlobCommandOptions } from './helpers';
-import { BlobError } from './helpers';
+import { BlobError, toStrongEtag } from './helpers';
 
 export interface DeleteCommandOptions extends BlobCommandOptions {
   /**
@@ -34,7 +34,7 @@ export async function del(
   };
 
   if (options?.ifMatch) {
-    headers['x-if-match'] = options.ifMatch;
+    headers['x-if-match'] = toStrongEtag(options.ifMatch);
   }
 
   await requestApi(

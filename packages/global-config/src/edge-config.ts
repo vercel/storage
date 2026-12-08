@@ -49,11 +49,11 @@ const cachedJsonParseTraced = trace(
  */
 function getFileSystemPaths(connectionId: Connection['id']): string[] {
   if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
-    // The Lambda Layer copy is kept up to date after the deployment, so it is
-    // preferred over the copy embedded in the function files.
+    // The copy embedded in the function files is preferred. The Lambda Layer
+    // copy remains the fallback for functions built without it.
     return [
-      `/opt/edge-config/${connectionId}.json`,
       `${process.env.LAMBDA_TASK_ROOT || '/var/task'}/___vc/global-config/${connectionId}.json`,
+      `/opt/edge-config/${connectionId}.json`,
     ];
   }
   // During a build, Vercel CLI provides the snapshots it embeds into the

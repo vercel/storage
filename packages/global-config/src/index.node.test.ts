@@ -516,8 +516,8 @@ describe('createClient', () => {
       (readFile as jest.Mock).mockClear();
     });
 
-    describe('when the layer copy is missing', () => {
-      it('reads the copy embedded in the function files', async () => {
+    describe('when there is no embedded copy', () => {
+      it('reads the layer copy', async () => {
         (readFile as jest.Mock).mockImplementationOnce(() =>
           Promise.reject(new Error('ENOENT')),
         );
@@ -527,12 +527,12 @@ describe('createClient', () => {
         expect(fetchMock).toHaveBeenCalledTimes(0);
         expect(readFile).toHaveBeenNthCalledWith(
           1,
-          '/opt/edge-config/ecfg-1.json',
+          '/var/task/___vc/global-config/ecfg-1.json',
           'utf-8',
         );
         expect(readFile).toHaveBeenNthCalledWith(
           2,
-          '/var/task/___vc/global-config/ecfg-1.json',
+          '/opt/edge-config/ecfg-1.json',
           'utf-8',
         );
       });
@@ -546,7 +546,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -559,7 +559,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -599,7 +599,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -612,7 +612,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -626,7 +626,7 @@ describe('createClient', () => {
         expect(fetchMock).toHaveBeenCalledTimes(0);
         expect(readFile).toHaveBeenCalledTimes(1);
         expect(readFile).toHaveBeenCalledWith(
-          '/opt/edge-config/ecfg-1.json',
+          '/var/task/___vc/global-config/ecfg-1.json',
           'utf-8',
         );
       });
@@ -644,7 +644,7 @@ describe('createClient', () => {
       // returns undefined as file does not exist
       expect(readFile).toHaveBeenCalledTimes(1);
       expect(readFile).toHaveBeenCalledWith(
-        '/opt/edge-config/ecfg-1.json',
+        '/var/task/___vc/global-config/ecfg-1.json',
         'utf-8',
       );
 

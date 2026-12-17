@@ -941,6 +941,18 @@ describe('blob client', () => {
       ).resolves.toMatchObject({ pathname: 'foo.txt' });
     });
 
+    it.each([
+      ['timeout reason', new DOMException('Timed out', 'TimeoutError')],
+      ['custom reason', new Error('Cancelled by caller')],
+    ])('cancels an already aborted put: %s', async (_, reason) => {
+      await expect(
+        put('file.txt', 'Hello World!', {
+          access: 'public',
+          abortSignal: AbortSignal.abort(reason),
+        }),
+      ).rejects.toThrow(BlobRequestAbortedError);
+    });
+
     const table: [string, (signal: AbortSignal) => Promise<unknown>][] = [
       [
         'put',

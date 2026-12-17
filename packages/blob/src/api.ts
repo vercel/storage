@@ -329,6 +329,11 @@ export async function requestApi<TResponse>(
 
   const apiResponse = await retry(
     async (bail) => {
+      if (init.signal?.aborted) {
+        bail(new BlobRequestAbortedError());
+        return;
+      }
+
       let res: Response;
 
       // try/catch here to treat certain errors as not-retryable
@@ -381,7 +386,10 @@ export async function requestApi<TResponse>(
         });
       } catch (error) {
         // if the request was aborted, don't retry
-        if (error instanceof DOMException && error.name === 'AbortError') {
+        if (
+          init.signal?.aborted ||
+          (error instanceof DOMException && error.name === 'AbortError')
+        ) {
           bail(new BlobRequestAbortedError());
           return;
         }

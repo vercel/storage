@@ -3,6 +3,7 @@ import {
   BlobAccessError,
   BlobContentTypeNotAllowedError,
   BlobNotFoundError,
+  BlobRequestAbortedError,
   BlobServiceNotAvailable,
   BlobStoreNotFoundError,
   BlobStoreSuspendedError,
@@ -431,6 +432,48 @@ describe('api', () => {
       );
 
       expect(res).toEqual({ success: true });
+    });
+
+    it.each([
+      ['default reason', undefined],
+      ['timeout reason', new DOMException('Timed out', 'TimeoutError')],
+      ['custom reason', new Error('Cancelled by caller')],
+    ])('should not send an already aborted request: %s', async (_, reason) => {
+      const signal = AbortSignal.abort(reason);
+      const fetchMock = jest
+        .spyOn(undici, 'fetch')
+        .mockRejectedValue(signal.reason);
+      process.env.VERCEL_BLOB_RETRIES = '1';
+
+      await expect(
+        requestApi('/api', { method: 'GET', signal }, { token: '123' }),
+      ).rejects.toThrow(BlobRequestAbortedError);
+
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['timeout reason', new DOMException('Timed out', 'TimeoutError')],
+      ['custom reason', new Error('Cancelled by caller')],
+    ])('should not retry an aborted request: %s', async (_, reason) => {
+      const controller = new AbortController();
+      const fetchMock = jest
+        .spyOn(undici, 'fetch')
+        .mockImplementation(async () => {
+          controller.abort(reason);
+          throw controller.signal.reason;
+        });
+      process.env.VERCEL_BLOB_RETRIES = '1';
+
+      await expect(
+        requestApi(
+          '/api',
+          { method: 'GET', signal: controller.signal },
+          { token: '123' },
+        ),
+      ).rejects.toThrow(BlobRequestAbortedError);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it.each([

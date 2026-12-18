@@ -1,4 +1,3 @@
-import undici from 'undici';
 import {
   completeMultipartUpload,
   createMultipartUpload,
@@ -32,7 +31,7 @@ describe('client', () => {
 
   describe('upload()', () => {
     it('should upload a file from the client', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest
           .fn()
           .mockResolvedValueOnce({
@@ -106,7 +105,7 @@ describe('client', () => {
     });
 
     it('should upload a file with private access', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest
           .fn()
           .mockResolvedValueOnce({
@@ -189,7 +188,7 @@ describe('client', () => {
     });
 
     it('should upload a file using the manual functions', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest
           .fn()
           .mockResolvedValueOnce({
@@ -361,7 +360,7 @@ describe('client', () => {
     });
 
     it('should upload a file using the uploader', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest
           .fn()
           .mockResolvedValueOnce({
@@ -516,7 +515,7 @@ describe('client', () => {
 
     it('should reject incorrect body in uploader.uploadPart()', async () => {
       // Mock the createMultipartUploader to return a minimal uploader object
-      jest.spyOn(undici, 'fetch').mockImplementation(
+      jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValueOnce({
           status: 200,
           ok: true,

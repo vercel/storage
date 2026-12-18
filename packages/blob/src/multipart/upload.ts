@@ -1,10 +1,10 @@
-import throttle from 'throttleit';
 import { BlobServiceNotAvailable, requestApi } from '../api';
 import { debug } from '../debug';
 import type { CommonCreateBlobOptions, WithUploadProgress } from '../helpers';
-import { BlobError, bytes, isPlainObject } from '../helpers';
+import { BlobError, isPlainObject } from '../helpers';
 import type { CreatePutMethodOptions, PutBody } from '../put-helpers';
 import { createPutHeaders, createPutOptions } from '../put-helpers';
+import { type ThrottledFunction, throttle } from '../throttle';
 import type { Part, PartInput } from './helpers';
 
 /**
@@ -105,7 +105,6 @@ export async function uploadPart({
         'x-mpu-upload-id': uploadId,
         'x-mpu-part-number': part.partNumber.toString(),
       },
-      // weird things between undici types and native fetch types
       body: part.blob,
     },
     options,
@@ -187,7 +186,7 @@ export function uploadAllParts({
     let arrayBuffers: ArrayBuffer[] = [];
     let currentPartBytesRead = 0;
 
-    let onUploadProgress: (() => void) | undefined;
+    let onUploadProgress: ThrottledFunction<[]> | undefined;
     const totalLoadedPerPartNumber: Record<string, number> = {};
 
     if (options.onUploadProgress) {
@@ -217,9 +216,9 @@ export function uploadAllParts({
         'activeUploads:',
         activeUploads,
         'currentBytesInMemory:',
-        `${bytes(currentBytesInMemory)}/${bytes(maxBytesInMemory)}`,
+        `${currentBytesInMemory}/${maxBytesInMemory}`,
         'bytesSent:',
-        bytes(bytesSent),
+        bytesSent,
       );
 
       reading = true;
@@ -292,9 +291,9 @@ export function uploadAllParts({
         'activeUploads:',
         activeUploads,
         'currentBytesInMemory:',
-        `${bytes(currentBytesInMemory)}/${bytes(maxBytesInMemory)}`,
+        `${currentBytesInMemory}/${maxBytesInMemory}`,
         'bytesSent:',
-        bytes(bytesSent),
+        bytesSent,
       );
 
       reading = false;
@@ -312,9 +311,9 @@ export function uploadAllParts({
         'activeUploads:',
         activeUploads,
         'currentBytesInMemory:',
-        `${bytes(currentBytesInMemory)}/${bytes(maxBytesInMemory)}`,
+        `${currentBytesInMemory}/${maxBytesInMemory}`,
         'bytesSent:',
-        bytes(bytesSent),
+        bytesSent,
       );
 
       try {
@@ -348,9 +347,9 @@ export function uploadAllParts({
           'activeUploads',
           activeUploads,
           'currentBytesInMemory:',
-          `${bytes(currentBytesInMemory)}/${bytes(maxBytesInMemory)}`,
+          `${currentBytesInMemory}/${maxBytesInMemory}`,
           'bytesSent:',
-          bytes(bytesSent),
+          bytesSent,
         );
 
         if (rejected) {
@@ -414,6 +413,7 @@ export function uploadAllParts({
         return;
       }
       rejected = true;
+      onUploadProgress?.cancel();
       internalAbortController.abort();
       reader.releaseLock();
       if (

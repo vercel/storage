@@ -1,4 +1,8 @@
-import { type Interceptable, MockAgent, setGlobalDispatcher } from 'undici';
+import {
+  type Interceptable,
+  MockAgent,
+  setGlobalDispatcher,
+} from '../jest/mock-fetch';
 import {
   BlobOidcEnvironmentNotAllowedError,
   BlobPreconditionFailedError,
@@ -1746,7 +1750,7 @@ describe('blob client', () => {
     });
 
     it('should return public URL when access is public', async () => {
-      // undici normalizes hostnames to lowercase
+      // URL parsing normalizes hostnames to lowercase
       const publicMockAgent = new MockAgent();
       publicMockAgent.disableNetConnect();
       setGlobalDispatcher(publicMockAgent);
@@ -1779,7 +1783,7 @@ describe('blob client', () => {
     });
 
     it('should return private URL when access is private', async () => {
-      // undici normalizes hostnames to lowercase
+      // URL parsing normalizes hostnames to lowercase
       const privateMockAgent = new MockAgent();
       privateMockAgent.disableNetConnect();
       setGlobalDispatcher(privateMockAgent);
@@ -1941,7 +1945,7 @@ describe('blob client', () => {
     });
 
     describe('useCache option', () => {
-      // undici normalizes hostnames to lowercase
+      // URL parsing normalizes hostnames to lowercase
       const PRIVATE_BLOB_STORE_BASE_URL_LOWERCASE =
         'https://12345fakestoreid.private.blob.vercel-storage.com';
 
@@ -2105,7 +2109,7 @@ describe('blob client', () => {
         const mockAgent = new MockAgent();
         mockAgent.disableNetConnect();
         setGlobalDispatcher(mockAgent);
-        // Use lowercase since undici normalizes hostnames
+        // Use lowercase since URL parsing normalizes hostnames
         const storeMock = mockAgent.get(
           'https://storeid.private.blob.vercel-storage.com',
         );

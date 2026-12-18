@@ -1,7 +1,4 @@
-import retry from 'async-retry';
-import type { Response } from 'undici';
 import { debug } from './debug';
-import { DOMException } from './dom-exception';
 import type {
   BlobPresignedCommandOptions,
   BlobRequestInit,
@@ -16,6 +13,7 @@ import {
 } from './helpers';
 import isNetworkError from './is-network-error';
 import { blobRequest } from './request';
+import { retry } from './retry';
 
 // maximum pathname length is:
 // 1024 (provider limit) - 26 chars (vercel  internal suffixes) - 31 chars (blob `-randomId` suffix) = 967
@@ -283,6 +281,25 @@ export async function getBlobError(
   return { code, error };
 }
 
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'AbortError'
+  );
+}
+
+function isTypeError(error: unknown): error is Error {
+  return (
+    error instanceof TypeError ||
+    (typeof error === 'object' &&
+      error !== null &&
+      'name' in error &&
+      error.name === 'TypeError')
+  );
+}
+
 export async function requestApi<TResponse>(
   pathname: string,
   init: BlobRequestInit,
@@ -327,110 +344,119 @@ export async function requestApi<TResponse>(
     });
   }
 
-  const apiResponse = await retry(
-    async (bail) => {
-      let res: Response;
+  let apiResponse: Response | undefined;
+  try {
+    apiResponse = await retry(
+      async (bail) => {
+        let res: Response;
 
-      // try/catch here to treat certain errors as not-retryable
-      try {
-        res = await blobRequest({
-          input: requestInput,
-          init: {
-            ...init,
-            headers: {
-              'x-api-blob-request-id': requestId,
-              // Store ID is not encoded in OIDC token, so pass it separately as a header
-              'x-vercel-blob-store-id': auth.storeId,
-              'x-api-blob-request-attempt': String(retryCount),
-              'x-api-version': apiVersion,
-              ...(sendBodyLength
-                ? { 'x-content-length': String(bodyLength) }
-                : {}),
-              ...(bearerToken !== undefined
-                ? { authorization: `Bearer ${bearerToken}` }
-                : {}),
-              ...extraHeaders,
-              ...init.headers,
+        // try/catch here to treat certain errors as not-retryable
+        try {
+          res = await blobRequest({
+            input: requestInput,
+            init: {
+              ...init,
+              headers: {
+                'x-api-blob-request-id': requestId,
+                // Store ID is not encoded in OIDC token, so pass it separately as a header
+                'x-vercel-blob-store-id': auth.storeId,
+                'x-api-blob-request-attempt': String(retryCount),
+                'x-api-version': apiVersion,
+                ...(sendBodyLength
+                  ? { 'x-content-length': String(bodyLength) }
+                  : {}),
+                ...(bearerToken !== undefined
+                  ? { authorization: `Bearer ${bearerToken}` }
+                  : {}),
+                ...extraHeaders,
+                ...init.headers,
+              },
             },
-          },
-          onUploadProgress: commandOptions?.onUploadProgress
-            ? (loaded) => {
-                const total = bodyLength !== 0 ? bodyLength : loaded;
-                totalLoaded = loaded;
-                const percentage =
-                  bodyLength > 0
-                    ? Number(((loaded / total) * 100).toFixed(2))
-                    : 0;
+            onUploadProgress: commandOptions?.onUploadProgress
+              ? (loaded) => {
+                  const total = bodyLength !== 0 ? bodyLength : loaded;
+                  totalLoaded = loaded;
+                  const percentage =
+                    bodyLength > 0
+                      ? Number(((loaded / total) * 100).toFixed(2))
+                      : 0;
 
-                // Leave percentage 100 for the end of request
-                if (percentage === 100 && bodyLength > 0) {
-                  return;
+                  // Leave percentage 100 for the end of request
+                  if (percentage === 100 && bodyLength > 0) {
+                    return;
+                  }
+
+                  commandOptions.onUploadProgress?.({
+                    loaded,
+                    // When passing a stream to put(), we have no way to know the total size of the body.
+                    // Instead of defining total as total?: number we decided to set the total to the currently
+                    // loaded number. This is not inaccurate and way more practical for DX.
+                    // Passing down a stream to put() is very rare
+                    total,
+                    percentage,
+                  });
                 }
+              : undefined,
+          });
+        } catch (error) {
+          // if the request was aborted, don't retry
+          if (isAbortError(error) || init.signal?.aborted) {
+            bail(new BlobRequestAbortedError());
+            return;
+          }
 
-                commandOptions.onUploadProgress?.({
-                  loaded,
-                  // When passing a stream to put(), we have no way to know the total size of the body.
-                  // Instead of defining total as total?: number we decided to set the total to the currently
-                  // loaded number. This is not inaccurate and way more practical for DX.
-                  // Passing down a stream to put() is very rare
-                  total,
-                  percentage,
-                });
-              }
-            : undefined,
-        });
-      } catch (error) {
-        // if the request was aborted, don't retry
-        if (error instanceof DOMException && error.name === 'AbortError') {
-          bail(new BlobRequestAbortedError());
-          return;
-        }
+          // We specifically target network errors because fetch network errors are regular TypeErrors
+          // We want to retry for network errors, but not for other TypeErrors
+          if (isNetworkError(error)) {
+            throw error;
+          }
 
-        // We specifically target network errors because fetch network errors are regular TypeErrors
-        // We want to retry for network errors, but not for other TypeErrors
-        if (isNetworkError(error)) {
+          // If we messed up the request part, don't even retry
+          if (isTypeError(error)) {
+            bail(error);
+            return;
+          }
+
+          // retry for any other erros thrown by fetch
           throw error;
         }
 
-        // If we messed up the request part, don't even retry
-        if (error instanceof TypeError) {
-          bail(error);
-          return;
+        if (res.ok) {
+          return res;
         }
 
-        // retry for any other erros thrown by fetch
-        throw error;
-      }
+        const { code, error } = await getBlobError(res);
 
-      if (res.ok) {
-        return res;
-      }
-
-      const { code, error } = await getBlobError(res);
-
-      // only retry for certain errors
-      if (
-        code === 'unknown_error' ||
-        code === 'service_unavailable' ||
-        code === 'internal_server_error'
-      ) {
-        throw error;
-      }
-
-      // don't retry for e.g. suspended stores
-      bail(error);
-    },
-    {
-      retries: getRetries(),
-      onRetry: (error) => {
-        if (error instanceof Error) {
-          debug(`retrying API request to ${pathname}`, error.message);
+        // only retry for certain errors
+        if (
+          code === 'unknown_error' ||
+          code === 'service_unavailable' ||
+          code === 'internal_server_error'
+        ) {
+          throw error;
         }
 
-        retryCount = retryCount + 1;
+        // don't retry for e.g. suspended stores
+        bail(error);
       },
-    },
-  );
+      {
+        retries: getRetries(),
+        signal: init.signal ?? undefined,
+        onRetry: (error) => {
+          if (error instanceof Error) {
+            debug(`retrying API request to ${pathname}`, error.message);
+          }
+
+          retryCount = retryCount + 1;
+        },
+      },
+    );
+  } catch (error) {
+    if (isAbortError(error) || init.signal?.aborted) {
+      throw new BlobRequestAbortedError();
+    }
+    throw error;
+  }
 
   if (!apiResponse) {
     throw new BlobUnknownError();

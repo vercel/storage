@@ -1,6 +1,4 @@
-import type { Buffer } from 'buffer';
-import isBuffer from 'is-buffer';
-import { Readable } from 'stream';
+import type { Readable } from 'node:stream';
 import type { PutBody } from '../put-helpers';
 
 /**
@@ -56,33 +54,67 @@ const supportsNewBlobFromArrayBuffer = new Promise<boolean>((resolve) => {
   }
 });
 
+function isWebReadableStream(
+  value: unknown,
+): value is ReadableStream<ArrayBuffer | Uint8Array> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as ReadableStream).getReader === 'function' &&
+    typeof (value as ReadableStream).cancel === 'function'
+  );
+}
+
+function isArrayBuffer(value: unknown): value is ArrayBuffer {
+  return (
+    value instanceof ArrayBuffer ||
+    Object.prototype.toString.call(value) === '[object ArrayBuffer]'
+  );
+}
+
+function isBlobWithStream(value: unknown): value is Blob {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Blob).stream === 'function' &&
+    typeof (value as Blob).arrayBuffer === 'function' &&
+    typeof (value as Blob).size === 'number'
+  );
+}
+
 export async function toReadableStream(
   value: PutBody,
 ): Promise<ReadableStream<ArrayBuffer | Uint8Array>> {
   // Already a ReadableStream, nothing to do
-  if (value instanceof ReadableStream) {
-    return value as ReadableStream<ArrayBuffer>;
+  if (isWebReadableStream(value)) {
+    return value;
   }
 
   // In the case of a Blob or File (which inherits from Blob), we could use .slice() to create pointers
   // to the original data instead of loading data in memory gradually.
   // Here's an explanation on this subject: https://stackoverflow.com/a/24834417
-  if (value instanceof Blob) {
+  if (isBlobWithStream(value)) {
     return value.stream();
   }
 
   if (isNodeJsReadableStream(value)) {
-    return Readable.toWeb(value) as ReadableStream<ArrayBuffer>;
+    return nodeReadableToWeb(value);
   }
 
   let streamValue: Uint8Array;
 
   // While ArrayBuffer is valid as a fetch body, when used in a ReadableStream it will fail in Node.js with
   // The "chunk" argument must be of type string or an instance of Buffer or Uint8Array. Received an instance of ArrayBuffer
-  if (value instanceof ArrayBuffer) {
+  if (isArrayBuffer(value)) {
     streamValue = new Uint8Array(value);
-  } else if (isNodeJsBuffer(value)) {
+  } else if (value instanceof Uint8Array) {
     streamValue = value;
+  } else if (ArrayBuffer.isView(value)) {
+    streamValue = new Uint8Array(
+      value.buffer,
+      value.byteOffset,
+      value.byteLength,
+    );
   } else {
     // value is a string, we need to convert it to a Uint8Array to get create a stream from it
     streamValue = stringToUint8Array(value as string);
@@ -91,8 +123,12 @@ export async function toReadableStream(
   // This line ensures that even when we get a buffer of 70MB, we'll create a stream out of it so we can have
   // better progress indication during uploads
   if (await supportsNewBlobFromArrayBuffer) {
+    // Blob rejects SharedArrayBuffer-backed views, so copy those into a regular ArrayBuffer first.
+    const blobPart = isArrayBuffer(streamValue.buffer)
+      ? streamValue
+      : new Uint8Array(streamValue);
     // @ts-expect-error Uint8Array is compatible with BlobPart at runtime
-    return new Blob([streamValue]).stream();
+    return new Blob([blobPart]).stream();
   }
 
   // from https://github.com/sindresorhus/to-readable-stream/blob/main/index.js
@@ -108,6 +144,7 @@ export async function toReadableStream(
 export function isNodeJsReadableStream(value: PutBody): value is Readable {
   return (
     typeof value === 'object' &&
+    value !== null &&
     typeof (value as Readable).pipe === 'function' &&
     (value as Readable).readable &&
     typeof (value as Readable)._read === 'function' &&
@@ -116,11 +153,86 @@ export function isNodeJsReadableStream(value: PutBody): value is Readable {
   );
 }
 
+function findReadableToWeb(
+  stream: Readable,
+): ((readable: Readable) => unknown) | undefined {
+  let proto: unknown = Object.getPrototypeOf(stream);
+  let toWeb: ((readable: Readable) => unknown) | undefined;
+
+  // Walk the instance prototype chain up to the base Readable prototype so both
+  // ES6 subclasses and ES5 util.inherits subclasses resolve Readable.toWeb
+  // (which returns ReadableStream) rather than Duplex.toWeb ({ readable, writable }).
+  while (proto && proto !== Object.prototype) {
+    const candidate = (proto as { constructor?: { toWeb?: unknown } })
+      .constructor?.toWeb;
+    if (typeof candidate === 'function') {
+      toWeb = candidate as (readable: Readable) => unknown;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+
+  return toWeb;
+}
+
+function toUint8ArrayChunk(value: unknown): Uint8Array {
+  if (typeof value === 'string') {
+    return stringToUint8Array(value);
+  }
+  if (value instanceof Uint8Array) {
+    return value;
+  }
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  }
+  if (isArrayBuffer(value)) {
+    return new Uint8Array(value);
+  }
+  return stringToUint8Array(String(value));
+}
+
+function nodeReadableToWeb(
+  stream: Readable,
+): ReadableStream<ArrayBuffer | Uint8Array> {
+  const toWeb = findReadableToWeb(stream);
+  if (toWeb) {
+    const webStream = toWeb(stream);
+    if (isWebReadableStream(webStream)) {
+      return webStream;
+    }
+    if (
+      typeof webStream === 'object' &&
+      webStream !== null &&
+      isWebReadableStream((webStream as { readable?: unknown }).readable)
+    ) {
+      return (
+        webStream as { readable: ReadableStream<ArrayBuffer | Uint8Array> }
+      ).readable;
+    }
+  }
+
+  if (typeof stream[Symbol.asyncIterator] === 'function') {
+    const iterator = stream[Symbol.asyncIterator]();
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const { value, done } = await iterator.next();
+        if (done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(toUint8ArrayChunk(value));
+      },
+      async cancel(reason) {
+        await iterator.return?.(reason);
+      },
+    });
+  }
+
+  throw new TypeError(
+    'Vercel Blob: Unsupported Readable stream; expected a Node.js Readable stream or an async iterable stream.',
+  );
+}
+
 function stringToUint8Array(s: string): Uint8Array {
   const enc = new TextEncoder();
   return enc.encode(s);
-}
-
-function isNodeJsBuffer(value: PutBody): value is Buffer {
-  return isBuffer(value);
 }

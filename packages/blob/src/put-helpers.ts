@@ -1,8 +1,4 @@
-import type { Readable } from 'stream';
-// We use the undici types to ensure TS doesn't complain about native types (like ReadableStream) vs
-// undici types fetch expects (like Blob is from node:buffer..)
-// import type { Blob } from 'node:buffer';
-import type { File } from 'undici';
+import type { Readable } from 'node:stream';
 import { MAXIMUM_PATHNAME_LENGTH } from './api';
 import type { ClientCommonCreateBlobOptions } from './client';
 import type { CommonCreateBlobOptions, PresignedUrlPayload } from './helpers';

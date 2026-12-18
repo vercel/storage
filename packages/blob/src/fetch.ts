@@ -1,18 +1,21 @@
-import type { BodyInit } from 'undici';
-import { fetch } from 'undici';
 import { debug } from './debug';
 import type { BlobRequest } from './helpers';
 import {
   createChunkTransformStream,
   isStream,
+  supportsRequestDuplex,
   supportsRequestStreams,
 } from './helpers';
 import { toReadableStream } from './multipart/helpers';
 import type { PutBody } from './put-helpers';
 
-export const hasFetch = typeof fetch === 'function';
+export function hasFetch(): boolean {
+  return typeof fetch === 'function';
+}
 
-export const hasFetchWithUploadProgress = hasFetch && supportsRequestStreams;
+export function hasFetchWithUploadProgress(): boolean {
+  return hasFetch() && supportsRequestStreams();
+}
 
 const CHUNK_SIZE = 64 * 1024;
 
@@ -48,17 +51,14 @@ export const blobFetch: BlobRequest = async ({
 
   // Only set duplex option when supported and dealing with a stream body
   const duplex =
-    supportsRequestStreams && body && isStream(body as PutBody)
+    supportsRequestDuplex() && body && isStream(body as PutBody)
       ? 'half'
       : undefined;
 
-  return fetch(
-    input,
-    // @ts-expect-error -- Blob and Nodejs Blob are triggering type errors, fine with it
-    {
-      ...init,
-      ...(init.body ? { body } : {}),
-      duplex,
-    },
-  );
+  return fetch(input, {
+    ...init,
+    ...(init.body ? { body } : {}),
+    // @ts-expect-error -- RequestInit in DOM lib does not yet include duplex
+    duplex,
+  });
 };

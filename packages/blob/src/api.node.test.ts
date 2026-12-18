@@ -1,4 +1,3 @@
-import undici from 'undici';
 import {
   BlobAccessError,
   BlobContentTypeNotAllowedError,
@@ -55,7 +54,7 @@ describe('api', () => {
     });
 
     it('should throw if no token is provided', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -75,7 +74,7 @@ describe('api', () => {
     });
 
     it('should throw if BLOB_STORE_ID is set without an OIDC token', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -95,7 +94,7 @@ describe('api', () => {
     });
 
     it('should use BLOB_STORE_ID and VERCEL_OIDC_TOKEN when set', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -126,7 +125,7 @@ describe('api', () => {
     });
 
     it('refreshes an expired OIDC token between requests via @vercel/oidc', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -183,7 +182,7 @@ describe('api', () => {
     });
 
     it('should prefer OIDC when store id and VERCEL_OIDC_TOKEN are set, even if BLOB_READ_WRITE_TOKEN is set', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -214,7 +213,7 @@ describe('api', () => {
     });
 
     it('should use storeId option over BLOB_STORE_ID for OIDC', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -244,7 +243,7 @@ describe('api', () => {
     });
 
     it('should use oidcToken option with storeId for OIDC auth', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -274,7 +273,7 @@ describe('api', () => {
     });
 
     it('should prefer oidcToken option over VERCEL_OIDC_TOKEN', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -304,7 +303,7 @@ describe('api', () => {
     });
 
     it('should strip the "store_" prefix from BLOB_STORE_ID for OIDC', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -338,7 +337,7 @@ describe('api', () => {
     });
 
     it('should strip the "store_" prefix from the OIDC storeId option', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -365,7 +364,7 @@ describe('api', () => {
     });
 
     it('should fall back to BLOB_READ_WRITE_TOKEN when OIDC is set but store id is missing', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -398,7 +397,7 @@ describe('api', () => {
     });
 
     it('should not retry successful request', async () => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status: 200,
           ok: true,
@@ -439,7 +438,7 @@ describe('api', () => {
     ])(
       `should retry '%s %s' error response`,
       async (status, code, error) => {
-        const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+        const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
           jest.fn().mockResolvedValue({
             status,
             ok: false,
@@ -474,7 +473,7 @@ describe('api', () => {
       [800, 'not_allowed', BlobUnknownError],
       [800, 'not_allowed', BlobUnknownError],
     ])(`should not retry '%s %s' response error response`, async (status, code, error, message = '') => {
-      const fetchMock = jest.spyOn(undici, 'fetch').mockImplementation(
+      const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
         jest.fn().mockResolvedValue({
           status,
           ok: false,

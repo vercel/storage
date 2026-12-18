@@ -1,4 +1,3 @@
-import { fetch, type Headers } from 'undici';
 import type { BlobAccessType, BlobCommandOptions } from './helpers';
 import {
   BlobError,
@@ -35,7 +34,7 @@ export interface GetCommandOptions extends BlobCommandOptions {
    * Advanced: Additional headers to include in the fetch request.
    * You probably don't need this. The authorization header is automatically set.
    */
-  headers?: HeadersInit;
+  headers?: NonNullable<RequestInit['headers']>;
 }
 
 interface GetBlobResultBlobBase {
@@ -178,11 +177,17 @@ export async function get(
   }
 
   // Fetch the blob content with authentication headers
-  const requestHeaders: HeadersInit = {
-    ...(options.ifNoneMatch ? { 'If-None-Match': options.ifNoneMatch } : {}),
-    authorization: `Bearer ${auth.token}`,
-    ...options.headers, // low-level escape hatch, applied last to override anything
-  };
+  const requestHeaders = new Headers();
+  if (options.ifNoneMatch) {
+    requestHeaders.set('If-None-Match', options.ifNoneMatch);
+  }
+  requestHeaders.set('authorization', `Bearer ${auth.token}`);
+  if (options.headers) {
+    // low-level escape hatch, applied last to override anything
+    new Headers(options.headers).forEach((value, key) => {
+      requestHeaders.set(key, value);
+    });
+  }
 
   // useCache: false bypasses the CDN cache so the content is served
   // directly from origin storage (cache=0 query param). The backend only

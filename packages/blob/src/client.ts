@@ -1,9 +1,4 @@
 import type { IncomingMessage } from 'node:http';
-import * as crypto from 'crypto';
-// When bundled via a bundler supporting the `browser` field, then
-// the `undici` module will be replaced with https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API
-// for browser contexts. See ./undici-browser.js and ./package.json
-import { fetch } from 'undici';
 import type { BlobClientTokenConstraintOptions } from './client-token-constraints';
 import type {
   BlobAccessType,
@@ -396,26 +391,21 @@ async function importKey(token: string): Promise<CryptoKey> {
 /**
  * @internal Internal function to sign a payload.
  */
-async function signPayload(
-  payload: string,
-  token: string,
-): Promise<string | undefined> {
-  if (!globalThis.crypto) {
-    return crypto.createHmac('sha256', token).update(payload).digest('hex');
-  }
-
+async function signPayload(payload: string, token: string): Promise<string> {
   const signature = await globalThis.crypto.subtle.sign(
     'HMAC',
     await importKey(token),
     new TextEncoder().encode(payload),
   );
-  return Buffer.from(new Uint8Array(signature)).toString('hex');
+  return Array.from(new Uint8Array(signature), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
 }
 
 /**
  * Decodes PEM `-----BEGIN PUBLIC KEY----- …` (SPKI) to DER bytes.
  */
-function publicKeyDerFromPem(pem: string): Buffer | undefined {
+function publicKeyDerFromPem(pem: string): Uint8Array<ArrayBuffer> | undefined {
   const match = pem
     .trim()
     .match(/-----BEGIN PUBLIC KEY-----([^-]*)-----END PUBLIC KEY-----/s);
@@ -424,7 +414,12 @@ function publicKeyDerFromPem(pem: string): Buffer | undefined {
     return undefined;
   }
   try {
-    return Buffer.from(b64, 'base64');
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
   } catch {
     return undefined;
   }
@@ -450,48 +445,28 @@ async function verifyCallbackSignaturePresigned({
     return false;
   }
 
-  const signatureBuf = Buffer.from(signature, 'hex');
-
-  const bodyBuf = Buffer.from(body, 'utf8');
-
   const der = publicKeyDerFromPem(webhookPublicKey);
-
-  // Prefer Web Crypto when available so browser bundles (which replace `crypto`
-  // with a small shim) never take the Node `createPublicKey` branch.
-  if (globalThis.crypto?.subtle && der) {
-    try {
-      const derCopy = Uint8Array.from(der);
-      const verifyKey = await globalThis.crypto.subtle.importKey(
-        'spki',
-        derCopy,
-        { name: 'Ed25519' },
-        false,
-        ['verify'],
-      );
-      const sigBytes = new Uint8Array(64);
-      sigBytes.set(signatureBuf.subarray(0, 64), 0);
-      const ok = await globalThis.crypto.subtle.verify(
-        'Ed25519',
-        verifyKey,
-        sigBytes,
-        new TextEncoder().encode(body),
-      );
-      return ok;
-    } catch {
-      return false;
-    }
+  if (!globalThis.crypto?.subtle || !der) {
+    return false;
   }
 
-  if (typeof crypto.createPublicKey === 'function') {
-    try {
-      const key = crypto.createPublicKey(webhookPublicKey.trim());
-      return crypto.verify(null, bodyBuf, key, signatureBuf);
-    } catch {
-      return false;
-    }
+  try {
+    const verifyKey = await globalThis.crypto.subtle.importKey(
+      'spki',
+      der,
+      { name: 'Ed25519' },
+      false,
+      ['verify'],
+    );
+    return await globalThis.crypto.subtle.verify(
+      'Ed25519',
+      verifyKey,
+      hexToBytes(signature),
+      new TextEncoder().encode(body),
+    );
+  } catch {
+    return false;
   }
-
-  return false;
 }
 
 /**
@@ -506,39 +481,18 @@ async function verifyCallbackSignature({
   signature: string;
   body: string;
 }): Promise<boolean> {
-  // callback signature is signed using the server token
-  const secret = token;
-  // Browsers, Edge runtime and Node >=20 implement the Web Crypto API
-
-  if (!globalThis.crypto) {
-    // Node <20 falls back to the Node.js crypto module
-    const digest = crypto
-      .createHmac('sha256', secret)
-      .update(body)
-      .digest('hex');
-    const digestBuffer = Buffer.from(digest);
-    const signatureBuffer = Buffer.from(signature);
-
-    return (
-      digestBuffer.length === signatureBuffer.length &&
-      crypto.timingSafeEqual(digestBuffer, signatureBuffer)
-    );
-  }
-
-  const verified = await globalThis.crypto.subtle.verify(
+  return globalThis.crypto.subtle.verify(
     'HMAC',
     await importKey(token),
-    // @ts-expect-error Buffer is compatible with BufferSource at runtime
-    hexToArrayByte(signature),
+    hexToBytes(signature),
     new TextEncoder().encode(body),
   );
-  return verified;
 }
 
 /**
- * @internal Internal utility function to convert hex to array byte.
+ * @internal Internal utility function to convert hex to bytes.
  */
-function hexToArrayByte(input: string): Buffer {
+function hexToBytes(input: string): Uint8Array<ArrayBuffer> {
   if (input.length % 2 !== 0) {
     throw new RangeError('Expected string to be an even number of characters');
   }
@@ -548,7 +502,7 @@ function hexToArrayByte(input: string): Buffer {
     view[i / 2] = Number.parseInt(input.substring(i, i + 2), 16);
   }
 
-  return Buffer.from(view);
+  return view;
 }
 
 /**

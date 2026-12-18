@@ -1,4 +1,3 @@
-import type { Response as UndiciResponse } from 'undici';
 import { debug } from './debug';
 import { type BlobRequest, isReadableStream } from './helpers';
 
@@ -23,12 +22,6 @@ export const blobXhr: BlobRequest = async ({
     if (isReadableStream(init.body)) {
       body = await new Response(init.body).blob();
     } else {
-      // We "type lie" here, what we should do instead:
-      // Exclude ReadableStream:
-      // body = init.body as Exclude<PutBody, ReadableStream | Readable>;
-      // We can't do this because init.body (PutBody) relies on Blob (node:buffer)
-      // while XMLHttpRequestBodyInit relies on native Blob type.
-      // If we get rid of undici we can remove this trick.
       body = init.body as XMLHttpRequestBodyInit;
     }
   }
@@ -72,7 +65,7 @@ export const blobXhr: BlobRequest = async ({
         status: xhr.status,
         statusText: xhr.statusText,
         headers,
-      }) as unknown as UndiciResponse;
+      });
 
       resolve(response);
     };

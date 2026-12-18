@@ -4,10 +4,10 @@ import { put } from './index';
 
 const BLOB_STORE_BASE_URL = 'https://storeId.public.blob.vercel-storage.com';
 
-// Can't use the usual undici mocking utilities because they don't work with jsdom environment
-jest.mock('undici', () => ({
-  fetch: (): unknown =>
-    Promise.resolve({
+describe('blob client', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue({
       status: 200,
       ok: true,
       json: () =>
@@ -19,19 +19,10 @@ jest.mock('undici', () => ({
           contentDisposition: 'attachment; filename="foo.txt"',
           etag: '"abc123"',
         }),
-    }),
-}));
-
-describe('blob client', () => {
-  beforeEach(() => {
-    jest.resetAllMocks();
+    } as Response);
   });
 
   describe('put', () => {
-    beforeEach(() => {
-      jest.resetAllMocks();
-    });
-
     it('should upload a file from the client', async () => {
       await expect(
         put('foo.txt', 'Test Body', {

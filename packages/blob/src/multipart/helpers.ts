@@ -1,6 +1,4 @@
-import type { Buffer } from 'buffer';
-import isBuffer from 'is-buffer';
-import { Readable } from 'stream';
+import type { Readable } from 'node:stream';
 import type { PutBody } from '../put-helpers';
 
 /**
@@ -72,7 +70,7 @@ export async function toReadableStream(
   }
 
   if (isNodeJsReadableStream(value)) {
-    return Readable.toWeb(value) as ReadableStream<ArrayBuffer>;
+    return nodeReadableToWeb(value);
   }
 
   let streamValue: Uint8Array;
@@ -81,8 +79,14 @@ export async function toReadableStream(
   // The "chunk" argument must be of type string or an instance of Buffer or Uint8Array. Received an instance of ArrayBuffer
   if (value instanceof ArrayBuffer) {
     streamValue = new Uint8Array(value);
-  } else if (isNodeJsBuffer(value)) {
+  } else if (value instanceof Uint8Array) {
     streamValue = value;
+  } else if (ArrayBuffer.isView(value)) {
+    streamValue = new Uint8Array(
+      value.buffer,
+      value.byteOffset,
+      value.byteLength,
+    );
   } else {
     // value is a string, we need to convert it to a Uint8Array to get create a stream from it
     streamValue = stringToUint8Array(value as string);
@@ -116,11 +120,67 @@ export function isNodeJsReadableStream(value: PutBody): value is Readable {
   );
 }
 
+function findReadableToWeb(
+  stream: Readable,
+): ((readable: Readable) => unknown) | undefined {
+  let ctor: unknown = stream.constructor;
+  let toWeb: ((readable: Readable) => unknown) | undefined;
+
+  // Walk up to the base Readable constructor so Duplex/Transform/PassThrough
+  // subclasses resolve Readable.toWeb (returns ReadableStream) rather than
+  // Duplex.toWeb (returns { readable, writable }).
+  while (ctor && ctor !== Function.prototype) {
+    const candidate = (ctor as { toWeb?: unknown }).toWeb;
+    if (typeof candidate === 'function') {
+      toWeb = candidate as (readable: Readable) => unknown;
+    }
+    ctor = Object.getPrototypeOf(ctor);
+  }
+
+  return toWeb;
+}
+
+function nodeReadableToWeb(
+  stream: Readable,
+): ReadableStream<ArrayBuffer | Uint8Array> {
+  const toWeb = findReadableToWeb(stream);
+  if (toWeb) {
+    const webStream = toWeb(stream);
+    if (webStream instanceof ReadableStream) {
+      return webStream as ReadableStream<ArrayBuffer | Uint8Array>;
+    }
+  }
+
+  const iterator = stream[Symbol.asyncIterator]();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { value, done } = await iterator.next();
+      if (done) {
+        controller.close();
+        return;
+      }
+
+      if (typeof value === 'string') {
+        controller.enqueue(stringToUint8Array(value));
+      } else if (value instanceof Uint8Array) {
+        controller.enqueue(value);
+      } else if (ArrayBuffer.isView(value)) {
+        controller.enqueue(
+          new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
+        );
+      } else if (value instanceof ArrayBuffer) {
+        controller.enqueue(new Uint8Array(value));
+      } else {
+        controller.enqueue(stringToUint8Array(String(value)));
+      }
+    },
+    async cancel(reason) {
+      await iterator.return?.(reason);
+    },
+  });
+}
+
 function stringToUint8Array(s: string): Uint8Array {
   const enc = new TextEncoder();
   return enc.encode(s);
-}
-
-function isNodeJsBuffer(value: PutBody): value is Buffer {
-  return isBuffer(value);
 }

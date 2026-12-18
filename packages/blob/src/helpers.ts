@@ -2,13 +2,9 @@
 // this is why it's not exported from index/client
 
 import type { Readable } from 'node:stream';
-import { isNodeProcess } from 'is-node-process';
-import type { RequestInit, Response } from 'undici';
 import { isNodeJsReadableStream } from './multipart/helpers';
 import type { PutBody } from './put-helpers';
 import { getVercelOidcToken } from './vercel-oidc-token';
-
-export { bytes } from './bytes';
 
 const defaultVercelBlobApiUrl = 'https://vercel.com/api/blob';
 
@@ -385,32 +381,30 @@ export const disallowedPathnameCharacters = ['//'];
 // Firefox: not implemented, BOO!! https://bugzilla.mozilla.org/show_bug.cgi?id=1469359
 // Safari: not implemented, BOO!! https://github.com/WebKit/standards-positions/issues/24
 export const supportsRequestStreams = (() => {
-  // The next line is mostly for Node.js 16 to avoid trying to do new Request() as it's not supported
-  // TODO: Can be removed when Node.js 16 is no more required internally
-  if (isNodeProcess()) {
-    return true;
-  }
-
   const apiUrl = getApiUrl();
 
-  // Localhost generally doesn't work with HTTP 2 so we can stop here
-  if (apiUrl.startsWith('http://localhost')) {
+  // Browsers generally don't support fetch streaming requests over HTTP/1.1 localhost
+  if (typeof window !== 'undefined' && apiUrl.startsWith('http://localhost')) {
     return false;
   }
 
-  let duplexAccessed = false;
+  try {
+    let duplexAccessed = false;
 
-  const hasContentType = new Request(getApiUrl(), {
-    body: new ReadableStream(),
-    method: 'POST',
-    // @ts-expect-error -- TypeScript doesn't yet have duplex but it's in the spec: https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1729
-    get duplex() {
-      duplexAccessed = true;
-      return 'half';
-    },
-  }).headers.has('Content-Type');
+    const hasContentType = new Request(apiUrl, {
+      body: new ReadableStream(),
+      method: 'POST',
+      // @ts-expect-error -- TypeScript doesn't yet have duplex but it's in the spec: https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1729
+      get duplex() {
+        duplexAccessed = true;
+        return 'half';
+      },
+    }).headers.has('Content-Type');
 
-  return duplexAccessed && !hasContentType;
+    return duplexAccessed && !hasContentType;
+  } catch {
+    return false;
+  }
 })();
 
 /**
@@ -499,8 +493,7 @@ export const createChunkTransformStream = (
 
 export function isReadableStream(value: PutBody): value is ReadableStream {
   return (
-    globalThis.ReadableStream && // TODO: Can be removed once Node.js 16 is no more required internally
-    value instanceof ReadableStream
+    typeof ReadableStream !== 'undefined' && value instanceof ReadableStream
   );
 }
 

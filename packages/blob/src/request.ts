@@ -1,4 +1,3 @@
-import type { Response } from 'undici';
 import { blobFetch, hasFetch, hasFetchWithUploadProgress } from './fetch';
 import type { BlobRequest } from './helpers';
 import { blobXhr, hasXhr } from './xhr';
@@ -9,7 +8,7 @@ export const blobRequest: BlobRequest = async ({
   onUploadProgress,
 }): Promise<Response> => {
   if (onUploadProgress) {
-    if (hasFetchWithUploadProgress) {
+    if (hasFetchWithUploadProgress()) {
       return blobFetch({ input, init, onUploadProgress });
     }
 
@@ -18,7 +17,7 @@ export const blobRequest: BlobRequest = async ({
     }
   }
 
-  if (hasFetch) {
+  if (hasFetch()) {
     return blobFetch({ input, init });
   }
 

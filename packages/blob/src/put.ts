@@ -1,4 +1,3 @@
-import throttle from 'throttleit';
 import { requestApi } from './api';
 import type { CommonCreateBlobOptions, WithUploadProgress } from './helpers';
 import { BlobError, isPlainObject } from './helpers';
@@ -17,6 +16,7 @@ import {
   toPutBlobResult,
   validateOptimizeImageSourceContentType,
 } from './put-helpers';
+import { throttle } from './throttle';
 
 export interface PutCommandOptions
   extends CommonCreateBlobOptions,

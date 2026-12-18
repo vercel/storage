@@ -1,4 +1,3 @@
-import { fetch, type Headers } from 'undici';
 import type { BlobAccessType, BlobCommandOptions } from './helpers';
 import {
   BlobError,

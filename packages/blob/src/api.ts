@@ -1,7 +1,4 @@
-import retry from 'async-retry';
-import type { Response } from 'undici';
 import { debug } from './debug';
-import { DOMException } from './dom-exception';
 import type {
   BlobPresignedCommandOptions,
   BlobRequestInit,
@@ -16,6 +13,7 @@ import {
 } from './helpers';
 import isNetworkError from './is-network-error';
 import { blobRequest } from './request';
+import { retry } from './retry';
 
 // maximum pathname length is:
 // 1024 (provider limit) - 26 chars (vercel  internal suffixes) - 31 chars (blob `-randomId` suffix) = 967

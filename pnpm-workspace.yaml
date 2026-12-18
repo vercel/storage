@@ -4,3 +4,8 @@ packages:
   - 'test/*'
 
 minimumReleaseAge: 2880
+minimumReleaseAgeExclude:
+  # OIDC 6.0.4 and the two CLI packages it pins for local token refresh.
+  - '@vercel/oidc@6.0.4'
+  - '@vercel/cli-config@0.6.1'
+  - '@vercel/cli-exec@2.0.2'

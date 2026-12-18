@@ -1,11 +1,17 @@
+export type ThrottledFunction<TArgs extends unknown[]> = ((
+  ...args: TArgs
+) => void) & {
+  cancel: () => void;
+};
+
 export function throttle<TArgs extends unknown[]>(
   fn: (...args: TArgs) => void,
   wait: number,
-): (...args: TArgs) => void {
+): ThrottledFunction<TArgs> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  let lastCallTime = 0;
+  let lastCallTime = -Infinity;
 
-  return (...args: TArgs) => {
+  function throttled(this: unknown, ...args: TArgs): void {
     clearTimeout(timeoutId);
 
     const now = Date.now();
@@ -13,12 +19,21 @@ export function throttle<TArgs extends unknown[]>(
 
     if (delayForNextCall <= 0) {
       lastCallTime = now;
-      fn(...args);
+      timeoutId = undefined;
+      fn.apply(this, args);
     } else {
       timeoutId = setTimeout(() => {
         lastCallTime = Date.now();
-        fn(...args);
+        timeoutId = undefined;
+        fn.apply(this, args);
       }, delayForNextCall);
     }
+  }
+
+  throttled.cancel = (): void => {
+    clearTimeout(timeoutId);
+    timeoutId = undefined;
   };
+
+  return throttled;
 }

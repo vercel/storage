@@ -3,14 +3,14 @@ import { throttle } from './throttle';
 describe('throttle', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    jest.setSystemTime(1000);
+    jest.setSystemTime(0);
   });
 
   afterEach(() => {
     jest.useRealTimers();
   });
 
-  it('invokes immediately on the leading edge and schedules the trailing call', () => {
+  it('invokes immediately on the leading edge even when Date.now() < wait, and schedules the trailing call', () => {
     const fn = jest.fn();
     const throttled = throttle(fn, 100);
 
@@ -43,5 +43,22 @@ describe('throttle', () => {
     throttled(2);
     expect(fn).toHaveBeenCalledTimes(2);
     expect(fn).toHaveBeenLastCalledWith(2);
+  });
+
+  it('preserves this binding and cancels pending trailing calls', () => {
+    const seen: { ctx: unknown; val: string }[] = [];
+    const obj = {
+      id: 42,
+      run: throttle(function (this: unknown, val: string) {
+        seen.push({ ctx: this, val });
+      }, 100),
+    };
+
+    obj.run('a');
+    obj.run('b');
+    obj.run.cancel();
+
+    jest.advanceTimersByTime(200);
+    expect(seen).toEqual([{ ctx: obj, val: 'a' }]);
   });
 });

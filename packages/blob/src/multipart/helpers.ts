@@ -54,18 +54,46 @@ const supportsNewBlobFromArrayBuffer = new Promise<boolean>((resolve) => {
   }
 });
 
+function isWebReadableStream(
+  value: unknown,
+): value is ReadableStream<ArrayBuffer | Uint8Array> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as ReadableStream).getReader === 'function' &&
+    typeof (value as ReadableStream).cancel === 'function'
+  );
+}
+
+function isArrayBuffer(value: unknown): value is ArrayBuffer {
+  return (
+    value instanceof ArrayBuffer ||
+    Object.prototype.toString.call(value) === '[object ArrayBuffer]'
+  );
+}
+
+function isBlobWithStream(value: unknown): value is Blob {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Blob).stream === 'function' &&
+    typeof (value as Blob).arrayBuffer === 'function' &&
+    typeof (value as Blob).size === 'number'
+  );
+}
+
 export async function toReadableStream(
   value: PutBody,
 ): Promise<ReadableStream<ArrayBuffer | Uint8Array>> {
   // Already a ReadableStream, nothing to do
-  if (value instanceof ReadableStream) {
-    return value as ReadableStream<ArrayBuffer>;
+  if (isWebReadableStream(value)) {
+    return value;
   }
 
   // In the case of a Blob or File (which inherits from Blob), we could use .slice() to create pointers
   // to the original data instead of loading data in memory gradually.
   // Here's an explanation on this subject: https://stackoverflow.com/a/24834417
-  if (value instanceof Blob) {
+  if (isBlobWithStream(value)) {
     return value.stream();
   }
 
@@ -77,7 +105,7 @@ export async function toReadableStream(
 
   // While ArrayBuffer is valid as a fetch body, when used in a ReadableStream it will fail in Node.js with
   // The "chunk" argument must be of type string or an instance of Buffer or Uint8Array. Received an instance of ArrayBuffer
-  if (value instanceof ArrayBuffer) {
+  if (isArrayBuffer(value)) {
     streamValue = new Uint8Array(value);
   } else if (value instanceof Uint8Array) {
     streamValue = value;
@@ -95,8 +123,12 @@ export async function toReadableStream(
   // This line ensures that even when we get a buffer of 70MB, we'll create a stream out of it so we can have
   // better progress indication during uploads
   if (await supportsNewBlobFromArrayBuffer) {
+    // Blob rejects SharedArrayBuffer-backed views, so copy those into a regular ArrayBuffer first.
+    const blobPart = isArrayBuffer(streamValue.buffer)
+      ? streamValue
+      : new Uint8Array(streamValue);
     // @ts-expect-error Uint8Array is compatible with BlobPart at runtime
-    return new Blob([streamValue]).stream();
+    return new Blob([blobPart]).stream();
   }
 
   // from https://github.com/sindresorhus/to-readable-stream/blob/main/index.js
@@ -112,6 +144,7 @@ export async function toReadableStream(
 export function isNodeJsReadableStream(value: PutBody): value is Readable {
   return (
     typeof value === 'object' &&
+    value !== null &&
     typeof (value as Readable).pipe === 'function' &&
     (value as Readable).readable &&
     typeof (value as Readable)._read === 'function' &&
@@ -123,21 +156,38 @@ export function isNodeJsReadableStream(value: PutBody): value is Readable {
 function findReadableToWeb(
   stream: Readable,
 ): ((readable: Readable) => unknown) | undefined {
-  let ctor: unknown = stream.constructor;
+  let proto: unknown = Object.getPrototypeOf(stream);
   let toWeb: ((readable: Readable) => unknown) | undefined;
 
-  // Walk up to the base Readable constructor so Duplex/Transform/PassThrough
-  // subclasses resolve Readable.toWeb (returns ReadableStream) rather than
-  // Duplex.toWeb (returns { readable, writable }).
-  while (ctor && ctor !== Function.prototype) {
-    const candidate = (ctor as { toWeb?: unknown }).toWeb;
+  // Walk the instance prototype chain up to the base Readable prototype so both
+  // ES6 subclasses and ES5 util.inherits subclasses resolve Readable.toWeb
+  // (which returns ReadableStream) rather than Duplex.toWeb ({ readable, writable }).
+  while (proto && proto !== Object.prototype) {
+    const candidate = (proto as { constructor?: { toWeb?: unknown } })
+      .constructor?.toWeb;
     if (typeof candidate === 'function') {
       toWeb = candidate as (readable: Readable) => unknown;
     }
-    ctor = Object.getPrototypeOf(ctor);
+    proto = Object.getPrototypeOf(proto);
   }
 
   return toWeb;
+}
+
+function toUint8ArrayChunk(value: unknown): Uint8Array {
+  if (typeof value === 'string') {
+    return stringToUint8Array(value);
+  }
+  if (value instanceof Uint8Array) {
+    return value;
+  }
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  }
+  if (isArrayBuffer(value)) {
+    return new Uint8Array(value);
+  }
+  return stringToUint8Array(String(value));
 }
 
 function nodeReadableToWeb(
@@ -146,36 +196,85 @@ function nodeReadableToWeb(
   const toWeb = findReadableToWeb(stream);
   if (toWeb) {
     const webStream = toWeb(stream);
-    if (webStream instanceof ReadableStream) {
-      return webStream as ReadableStream<ArrayBuffer | Uint8Array>;
+    if (isWebReadableStream(webStream)) {
+      return webStream;
+    }
+    if (
+      typeof webStream === 'object' &&
+      webStream !== null &&
+      isWebReadableStream((webStream as { readable?: unknown }).readable)
+    ) {
+      return (
+        webStream as { readable: ReadableStream<ArrayBuffer | Uint8Array> }
+      ).readable;
     }
   }
 
-  const iterator = stream[Symbol.asyncIterator]();
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const { value, done } = await iterator.next();
-      if (done) {
-        controller.close();
-        return;
-      }
+  if (typeof stream[Symbol.asyncIterator] === 'function') {
+    const iterator = stream[Symbol.asyncIterator]();
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const { value, done } = await iterator.next();
+        if (done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(toUint8ArrayChunk(value));
+      },
+      async cancel(reason) {
+        await iterator.return?.(reason);
+      },
+    });
+  }
 
-      if (typeof value === 'string') {
-        controller.enqueue(stringToUint8Array(value));
-      } else if (value instanceof Uint8Array) {
-        controller.enqueue(value);
-      } else if (ArrayBuffer.isView(value)) {
-        controller.enqueue(
-          new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
-        );
-      } else if (value instanceof ArrayBuffer) {
-        controller.enqueue(new Uint8Array(value));
-      } else {
-        controller.enqueue(stringToUint8Array(String(value)));
-      }
+  let closed = false;
+  let onData: ((chunk: unknown) => void) | undefined;
+  let onEnd: (() => void) | undefined;
+  let onError: ((error: unknown) => void) | undefined;
+
+  const cleanup = (): void => {
+    closed = true;
+    const remove =
+      typeof stream.off === 'function'
+        ? stream.off.bind(stream)
+        : typeof stream.removeListener === 'function'
+          ? stream.removeListener.bind(stream)
+          : undefined;
+    if (remove) {
+      if (onData) remove('data', onData);
+      if (onEnd) remove('end', onEnd);
+      if (onError) remove('error', onError);
+    }
+  };
+
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      onData = (chunk: unknown) => {
+        if (!closed) {
+          controller.enqueue(toUint8ArrayChunk(chunk));
+        }
+      };
+      onEnd = () => {
+        if (!closed) {
+          cleanup();
+          controller.close();
+        }
+      };
+      onError = (error: unknown) => {
+        if (!closed) {
+          cleanup();
+          controller.error(error);
+        }
+      };
+      stream.on('data', onData);
+      stream.on('end', onEnd);
+      stream.on('error', onError);
     },
-    async cancel(reason) {
-      await iterator.return?.(reason);
+    cancel() {
+      cleanup();
+      if (typeof stream.destroy === 'function') {
+        stream.destroy();
+      }
     },
   });
 }

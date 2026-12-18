@@ -3,6 +3,7 @@ import type { BlobRequest } from './helpers';
 import {
   createChunkTransformStream,
   isStream,
+  supportsRequestDuplex,
   supportsRequestStreams,
 } from './helpers';
 import { toReadableStream } from './multipart/helpers';
@@ -13,7 +14,7 @@ export function hasFetch(): boolean {
 }
 
 export function hasFetchWithUploadProgress(): boolean {
-  return hasFetch() && supportsRequestStreams;
+  return hasFetch() && supportsRequestStreams();
 }
 
 const CHUNK_SIZE = 64 * 1024;
@@ -50,7 +51,7 @@ export const blobFetch: BlobRequest = async ({
 
   // Only set duplex option when supported and dealing with a stream body
   const duplex =
-    supportsRequestStreams && body && isStream(body as PutBody)
+    supportsRequestDuplex() && body && isStream(body as PutBody)
       ? 'half'
       : undefined;
 

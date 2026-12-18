@@ -39,7 +39,7 @@ describe('retry', () => {
     });
 
     // Attempt 1 fails immediately, schedules 100ms delay
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(0);
     expect(fn).toHaveBeenCalledTimes(1);
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onRetry).toHaveBeenLastCalledWith(expect.any(Error), 1);
@@ -57,6 +57,32 @@ describe('retry', () => {
 
     await jest.advanceTimersByTimeAsync(1);
     await expect(promise).resolves.toBe('recovered');
+    expect(fn).toHaveBeenCalledTimes(3);
+  });
+
+  it('caps backoff delay at maxTimeout', async () => {
+    let calls = 0;
+    const fn = jest.fn(async () => {
+      calls++;
+      if (calls < 3) {
+        throw new Error('fail');
+      }
+      return 'ok';
+    });
+
+    const promise = retry(fn, {
+      retries: 3,
+      minTimeout: 100,
+      maxTimeout: 150,
+      factor: 10,
+      randomize: false,
+    });
+
+    await jest.advanceTimersByTimeAsync(100);
+    expect(fn).toHaveBeenCalledTimes(2);
+
+    await jest.advanceTimersByTimeAsync(150);
+    await expect(promise).resolves.toBe('ok');
     expect(fn).toHaveBeenCalledTimes(3);
   });
 
@@ -80,15 +106,39 @@ describe('retry', () => {
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
-  it('stops immediately when bail is called', async () => {
+  it('stops immediately when bail is called, even before fn settles', async () => {
     const onRetry = jest.fn();
     const fn = jest.fn(async (bail: (error: Error) => void) => {
       bail(new Error('fatal'));
+      await new Promise(() => {});
     });
 
     await expect(retry(fn, { retries: 5, onRetry })).rejects.toThrow('fatal');
     expect(fn).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('cancels backoff sleep immediately when signal aborts', async () => {
+    const controller = new AbortController();
+    const fn = jest.fn(async () => {
+      throw new Error('transient');
+    });
+
+    const promise = retry(fn, {
+      retries: 5,
+      minTimeout: 60_000,
+      randomize: false,
+      signal: controller.signal,
+    });
+    const assertion = expect(promise).rejects.toThrow();
+
+    await jest.advanceTimersByTimeAsync(0);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    controller.abort();
+    await assertion;
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   it.each([

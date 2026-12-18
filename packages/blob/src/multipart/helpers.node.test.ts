@@ -1,4 +1,7 @@
+import { EventEmitter } from 'node:events';
 import { PassThrough, Readable, Transform } from 'node:stream';
+import { inherits } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { toReadableStream } from './helpers';
 
 async function readStreamToString(
@@ -44,7 +47,26 @@ describe('toReadableStream', () => {
     ).toBe('blob');
   });
 
-  it('converts Node.js Readable, PassThrough, and Transform streams', async () => {
+  it('handles cross-realm ArrayBuffers and SharedArrayBuffer views', async () => {
+    const crossRealmBuffer = runInNewContext(
+      'new Uint8Array([104, 105]).buffer',
+    ) as ArrayBuffer;
+    expect(crossRealmBuffer instanceof ArrayBuffer).toBe(false);
+    expect(
+      await readStreamToString(await toReadableStream(crossRealmBuffer)),
+    ).toBe('hi');
+
+    const sab = new SharedArrayBuffer(3);
+    const sabView = new Uint8Array(sab);
+    sabView.set([115, 97, 98]);
+    expect(
+      await readStreamToString(
+        await toReadableStream(sabView as unknown as Buffer),
+      ),
+    ).toBe('sab');
+  });
+
+  it('converts Node.js Readable, PassThrough, Transform, and ES5 util.inherits streams', async () => {
     const readable = Readable.from(['hello ', 'readable'], {
       objectMode: false,
     });
@@ -67,6 +89,18 @@ describe('toReadableStream', () => {
     expect(await readStreamToString(await toReadableStream(transform))).toBe(
       'HELLO TRANSFORM',
     );
+
+    function LegacyReadable(this: Readable) {
+      Readable.call(this);
+      this.push('hello legacy');
+      this.push(null);
+    }
+    inherits(LegacyReadable, Readable);
+    LegacyReadable.prototype._read = () => {};
+    const legacy = new (LegacyReadable as unknown as new () => Readable)();
+    expect(await readStreamToString(await toReadableStream(legacy))).toBe(
+      'hello legacy',
+    );
   });
 
   it('falls back to async iteration for duck-typed Node.js streams without toWeb', async () => {
@@ -86,5 +120,22 @@ describe('toReadableStream', () => {
         await toReadableStream(duckTypedStream as unknown as Readable),
       ),
     ).toBe('chunk-1-chunk-2');
+  });
+
+  it('falls back to event listeners for legacy streams without Symbol.asyncIterator', async () => {
+    const emitter = new EventEmitter();
+    const legacyDuck = Object.assign(emitter, {
+      readable: true,
+      pipe: () => emitter,
+      _read: () => {},
+      _readableState: {},
+    });
+
+    const webStream = await toReadableStream(legacyDuck as unknown as Readable);
+    emitter.emit('data', Buffer.from('event-'));
+    emitter.emit('data', 'stream');
+    emitter.emit('end');
+
+    expect(await readStreamToString(webStream)).toBe('event-stream');
   });
 });

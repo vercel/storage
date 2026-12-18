@@ -376,22 +376,17 @@ export function isPlainObject(value: unknown): boolean {
 
 export const disallowedPathnameCharacters = ['//'];
 
-// Chrome: implemented https://developer.chrome.com/docs/capabilities/web-apis/fetch-streaming-requests
-// Microsoft Edge: implemented (Chromium)
-// Firefox: not implemented, BOO!! https://bugzilla.mozilla.org/show_bug.cgi?id=1469359
-// Safari: not implemented, BOO!! https://github.com/WebKit/standards-positions/issues/24
-export const supportsRequestStreams = (() => {
-  const apiUrl = getApiUrl();
+let cachedRequestDuplexSupport: boolean | undefined;
 
-  // Browsers generally don't support fetch streaming requests over HTTP/1.1 localhost
-  if (typeof window !== 'undefined' && apiUrl.startsWith('http://localhost')) {
-    return false;
+export function supportsRequestDuplex(): boolean {
+  if (cachedRequestDuplexSupport !== undefined) {
+    return cachedRequestDuplexSupport;
   }
 
   try {
     let duplexAccessed = false;
 
-    const hasContentType = new Request(apiUrl, {
+    const hasContentType = new Request('https://vercel.com', {
       body: new ReadableStream(),
       method: 'POST',
       // @ts-expect-error -- TypeScript doesn't yet have duplex but it's in the spec: https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1729
@@ -401,11 +396,42 @@ export const supportsRequestStreams = (() => {
       },
     }).headers.has('Content-Type');
 
-    return duplexAccessed && !hasContentType;
+    cachedRequestDuplexSupport = duplexAccessed && !hasContentType;
   } catch {
+    cachedRequestDuplexSupport = false;
+  }
+
+  return cachedRequestDuplexSupport;
+}
+
+function isLocalhostUrl(url: string): boolean {
+  return (
+    url.startsWith('http://localhost') ||
+    url.startsWith('http://127.0.0.1') ||
+    url.startsWith('http://[::1]')
+  );
+}
+
+function isBrowserLikeContext(): boolean {
+  return (
+    typeof window !== 'undefined' ||
+    typeof (globalThis as { importScripts?: unknown }).importScripts ===
+      'function'
+  );
+}
+
+// Chrome: implemented https://developer.chrome.com/docs/capabilities/web-apis/fetch-streaming-requests
+// Microsoft Edge: implemented (Chromium)
+// Firefox: not implemented, BOO!! https://bugzilla.mozilla.org/show_bug.cgi?id=1469359
+// Safari: not implemented, BOO!! https://github.com/WebKit/standards-positions/issues/24
+export function supportsRequestStreams(): boolean {
+  // Browsers and Web Workers don't support fetch streaming requests over HTTP/1.1 localhost
+  if (isBrowserLikeContext() && isLocalhostUrl(getApiUrl())) {
     return false;
   }
-})();
+
+  return supportsRequestDuplex();
+}
 
 /**
  * The API base URL set by the user, or null when talking to production.
@@ -493,7 +519,10 @@ export const createChunkTransformStream = (
 
 export function isReadableStream(value: PutBody): value is ReadableStream {
   return (
-    typeof ReadableStream !== 'undefined' && value instanceof ReadableStream
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as ReadableStream).getReader === 'function' &&
+    typeof (value as ReadableStream).cancel === 'function'
   );
 }
 

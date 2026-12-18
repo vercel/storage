@@ -12,7 +12,7 @@ export const blobRequest: BlobRequest = async ({
       return blobFetch({ input, init, onUploadProgress });
     }
 
-    if (hasXhr) {
+    if (hasXhr()) {
       return blobXhr({ input, init, onUploadProgress });
     }
   }
@@ -21,7 +21,7 @@ export const blobRequest: BlobRequest = async ({
     return blobFetch({ input, init });
   }
 
-  if (hasXhr) {
+  if (hasXhr()) {
     return blobXhr({ input, init });
   }
 

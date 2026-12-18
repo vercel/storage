@@ -481,6 +481,14 @@ async function verifyCallbackSignature({
   signature: string;
   body: string;
 }): Promise<boolean> {
+  if (
+    typeof signature !== 'string' ||
+    !/^[0-9a-fA-F]{64}$/.test(signature) ||
+    !globalThis.crypto?.subtle
+  ) {
+    return false;
+  }
+
   return globalThis.crypto.subtle.verify(
     'HMAC',
     await importKey(token),
@@ -493,8 +501,8 @@ async function verifyCallbackSignature({
  * @internal Internal utility function to convert hex to bytes.
  */
 function hexToBytes(input: string): Uint8Array<ArrayBuffer> {
-  if (input.length % 2 !== 0) {
-    throw new RangeError('Expected string to be an even number of characters');
+  if (input.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(input)) {
+    throw new RangeError('Expected an even-length hexadecimal string');
   }
   const view = new Uint8Array(input.length / 2);
 
@@ -503,6 +511,15 @@ function hexToBytes(input: string): Uint8Array<ArrayBuffer> {
   }
 
   return view;
+}
+
+function base64DecodeUtf8(input: string): string {
+  const binary = atob(input);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 /**
@@ -528,10 +545,8 @@ export function getPayloadFromClientToken(
   clientToken: string,
 ): DecodedClientTokenPayload {
   const [, , , , encodedToken] = clientToken.split('_');
-  const encodedPayload = Buffer.from(encodedToken ?? '', 'base64')
-    .toString()
-    .split('.')[1];
-  const decodedPayload = Buffer.from(encodedPayload ?? '', 'base64').toString();
+  const encodedPayload = base64DecodeUtf8(encodedToken ?? '').split('.')[1];
+  const decodedPayload = base64DecodeUtf8(encodedPayload ?? '');
   return JSON.parse(decodedPayload) as DecodedClientTokenPayload;
 }
 
@@ -1185,10 +1200,6 @@ export async function generateClientTokenFromReadWriteToken({
   ).toString('base64');
 
   const securedKey = await signPayload(payload, readWriteToken);
-
-  if (!securedKey) {
-    throw new BlobError('Unable to sign client token');
-  }
   return `vercel_blob_client_${storeId}_${Buffer.from(
     `${securedKey}.${payload}`,
   ).toString('base64')}`;

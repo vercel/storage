@@ -60,32 +60,119 @@ function normalizeHeaders(headers?: HeadersInit): Record<string, string> {
   return result;
 }
 
+function getAbortError(signal: AbortSignal): unknown {
+  return (
+    signal.reason ??
+    new DOMException('This operation was aborted', 'AbortError')
+  );
+}
+
+function isStreamBody(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) {
+    return false;
+  }
+  return (
+    typeof (body as ReadableStream).getReader === 'function' ||
+    typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function'
+  );
+}
+
+function toUint8Array(chunk: unknown): Uint8Array {
+  if (typeof chunk === 'string') {
+    return new TextEncoder().encode(chunk);
+  }
+  if (chunk instanceof Uint8Array) {
+    return chunk;
+  }
+  if (ArrayBuffer.isView(chunk)) {
+    return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  }
+  if (
+    chunk instanceof ArrayBuffer ||
+    Object.prototype.toString.call(chunk) === '[object ArrayBuffer]'
+  ) {
+    return new Uint8Array(chunk as ArrayBuffer);
+  }
+  return new TextEncoder().encode(String(chunk));
+}
+
+function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    throw getAbortError(signal);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(getAbortError(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function consumeBody(
   body: BodyInit | null | undefined,
+  signal?: AbortSignal | null,
 ): Promise<unknown> {
   if (body == null || typeof body === 'string') {
     return body;
   }
-  if (body instanceof ReadableStream) {
-    const reader = body.getReader();
+  if (typeof (body as ReadableStream).getReader === 'function') {
+    const reader = (body as ReadableStream).getReader();
     const chunks: Uint8Array[] = [];
     for (;;) {
-      const { value, done } = await reader.read();
+      const { value, done } = await raceWithAbort(reader.read(), signal);
       if (done) break;
-      if (value instanceof Uint8Array) {
-        chunks.push(value);
-      } else if (value instanceof ArrayBuffer) {
-        chunks.push(new Uint8Array(value));
-      }
+      chunks.push(toUint8Array(value));
     }
-    const total = chunks.reduce((sum, c) => sum + c.byteLength, 0);
-    const merged = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
+    return new TextDecoder().decode(concatUint8Arrays(chunks));
+  }
+  if (
+    typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function'
+  ) {
+    const iterator = (body as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+    const chunks: Uint8Array[] = [];
+    for (;;) {
+      const { value, done } = await raceWithAbort(iterator.next(), signal);
+      if (done) break;
+      chunks.push(toUint8Array(value));
     }
-    return new TextDecoder().decode(merged);
+    return new TextDecoder().decode(concatUint8Arrays(chunks));
+  }
+  if (typeof (body as Blob).text === 'function') {
+    return raceWithAbort((body as Blob).text(), signal);
+  }
+  if (
+    ArrayBuffer.isView(body) ||
+    body instanceof ArrayBuffer ||
+    Object.prototype.toString.call(body) === '[object ArrayBuffer]'
+  ) {
+    return new TextDecoder().decode(toUint8Array(body));
   }
   return body;
 }
@@ -124,8 +211,21 @@ export class MockAgent {
     input: RequestInfo | URL,
     init?: RequestInit,
   ): Promise<Response> {
-    if (init?.signal?.aborted) {
-      throw new DOMException('This operation was aborted', 'AbortError');
+    const requestInput = input instanceof Request ? input : undefined;
+    const signal = init?.signal ?? requestInput?.signal;
+    if (signal?.aborted) {
+      throw getAbortError(signal);
+    }
+
+    const rawBody = init?.body !== undefined ? init.body : requestInput?.body;
+    if (
+      init?.body !== undefined &&
+      isStreamBody(init.body) &&
+      (init as { duplex?: string }).duplex !== 'half'
+    ) {
+      throw new TypeError(
+        'RequestInit: duplex option is required when sending a body.',
+      );
     }
 
     const urlStr =
@@ -136,8 +236,12 @@ export class MockAgent {
           : input.url;
     const url = new URL(urlStr);
     const path = `${url.pathname}${url.search}`;
-    const method = (init?.method ?? 'GET').toUpperCase();
-    const headers = normalizeHeaders(init?.headers);
+    const method = (
+      init?.method ??
+      requestInput?.method ??
+      'GET'
+    ).toUpperCase();
+    const headers = normalizeHeaders(init?.headers ?? requestInput?.headers);
 
     const ruleIndex = this.rules.findIndex((rule) => {
       if (rule.origin !== url.origin) {
@@ -170,10 +274,10 @@ export class MockAgent {
     }
 
     const [rule] = this.rules.splice(ruleIndex, 1);
-    const body = await consumeBody(init?.body);
+    const body = await consumeBody(rawBody, signal);
 
-    if (init?.signal?.aborted) {
-      throw new DOMException('This operation was aborted', 'AbortError');
+    if (signal?.aborted) {
+      throw getAbortError(signal);
     }
 
     const rawReply =

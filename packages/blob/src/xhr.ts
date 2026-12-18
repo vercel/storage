@@ -1,7 +1,9 @@
 import { debug } from './debug';
 import { type BlobRequest, isReadableStream } from './helpers';
 
-export const hasXhr = typeof XMLHttpRequest !== 'undefined';
+export function hasXhr(): boolean {
+  return typeof XMLHttpRequest !== 'undefined';
+}
 
 export const blobXhr: BlobRequest = async ({
   input,

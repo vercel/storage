@@ -93,6 +93,7 @@ export interface CommonCreateBlobOptions extends BlobCommandOptions {
    * Only perform the operation if the blob's current ETag matches this value.
    * Use this for optimistic concurrency control to prevent overwriting changes made by others.
    * If the ETag doesn't match, a `BlobPreconditionFailedError` will be thrown.
+   * The SDK sends a weak ETag (`W/"..."`) as a strong ETag.
    */
   ifMatch?: string;
   /**
@@ -252,6 +253,18 @@ export function normalizeStoreId(storeId: string): string {
   return storeId.startsWith('store_')
     ? storeId.slice('store_'.length)
     : storeId;
+}
+
+/**
+ * Returns the ETag without a leading `W/` prefix.
+ *
+ * @param etag The ETag value.
+ * @returns The strong ETag value.
+ * @example
+ * toStrongEtag('W/"abc"') // '"abc"'
+ */
+export function toStrongEtag(etag: string): string {
+  return etag.startsWith('W/') ? etag.slice(2) : etag;
 }
 
 /**

@@ -338,6 +338,25 @@ describe('blob client', () => {
       expect(headers['x-if-match']).toEqual('"abc123"');
     });
 
+    it('should remove W/ prefix from weak ETag in ifMatch', async () => {
+      let headers: Record<string, string> = {};
+      mockClient
+        .intercept({
+          path: () => true,
+          method: 'POST',
+        })
+        .reply(200, (req) => {
+          headers = req.headers as Record<string, string>;
+          return null;
+        });
+
+      await del(`${BLOB_STORE_BASE_URL}/foo-id.txt`, {
+        ifMatch: 'W/"abc123"',
+      });
+
+      expect(headers['x-if-match']).toEqual('"abc123"');
+    });
+
     it('should throw BlobPreconditionFailedError on 412 response', async () => {
       mockClient
         .intercept({
@@ -1682,6 +1701,26 @@ describe('blob client', () => {
       });
       expect(headers['x-if-match']).toEqual('"source-etag"');
     });
+
+    it('should remove W/ prefix from weak ETag in ifMatch', async () => {
+      let headers: Record<string, string> = {};
+
+      mockClient
+        .intercept({
+          path: () => true,
+          method: 'POST',
+        })
+        .reply(200, (req) => {
+          headers = req.headers as Record<string, string>;
+          return mockedRenameResult;
+        });
+
+      await rename('source.txt', 'destination.txt', {
+        access: 'public',
+        ifMatch: 'W/"source-etag"',
+      });
+      expect(headers['x-if-match']).toEqual('"source-etag"');
+    });
   });
 
   describe('get', () => {
@@ -2291,6 +2330,26 @@ describe('blob client', () => {
         expect(headers['x-if-match']).toEqual('"abc123"');
       });
 
+      it('should remove W/ prefix from weak ETag in ifMatch', async () => {
+        let headers: Record<string, string> = {};
+        mockClient
+          .intercept({
+            path: () => true,
+            method: 'PUT',
+          })
+          .reply(200, (req) => {
+            headers = req.headers as Record<string, string>;
+            return mockedFileMetaWithEtag;
+          });
+
+        await put('foo.txt', 'Test Body', {
+          access: 'public',
+          ifMatch: 'W/"abc123"',
+        });
+
+        expect(headers['x-if-match']).toEqual('"abc123"');
+      });
+
       it('should implicitly set x-allow-overwrite when ifMatch is provided without allowOverwrite', async () => {
         let headers: Record<string, string> = {};
         mockClient
@@ -2448,6 +2507,33 @@ describe('blob client', () => {
         await copy('source.txt', 'destination.txt', {
           access: 'public',
           ifMatch: '"source-etag"',
+        });
+
+        expect(headers['x-if-match']).toEqual('"source-etag"');
+      });
+
+      it('should remove W/ prefix from weak ETag in ifMatch', async () => {
+        let headers: Record<string, string> = {};
+        mockClient
+          .intercept({
+            path: () => true,
+            method: 'PUT',
+          })
+          .reply(200, (req) => {
+            headers = req.headers as Record<string, string>;
+            return {
+              url: `${BLOB_STORE_BASE_URL}/destination.txt`,
+              downloadUrl: `${BLOB_STORE_BASE_URL}/destination.txt?download=1`,
+              pathname: 'destination.txt',
+              contentType: 'text/plain',
+              contentDisposition: 'attachment; filename="destination.txt"',
+              etag: '"copyetag"',
+            };
+          });
+
+        await copy('source.txt', 'destination.txt', {
+          access: 'public',
+          ifMatch: 'W/"source-etag"',
         });
 
         expect(headers['x-if-match']).toEqual('"source-etag"');

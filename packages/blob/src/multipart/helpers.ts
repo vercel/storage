@@ -227,56 +227,9 @@ function nodeReadableToWeb(
     });
   }
 
-  let closed = false;
-  let onData: ((chunk: unknown) => void) | undefined;
-  let onEnd: (() => void) | undefined;
-  let onError: ((error: unknown) => void) | undefined;
-
-  const cleanup = (): void => {
-    closed = true;
-    const remove =
-      typeof stream.off === 'function'
-        ? stream.off.bind(stream)
-        : typeof stream.removeListener === 'function'
-          ? stream.removeListener.bind(stream)
-          : undefined;
-    if (remove) {
-      if (onData) remove('data', onData);
-      if (onEnd) remove('end', onEnd);
-      if (onError) remove('error', onError);
-    }
-  };
-
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      onData = (chunk: unknown) => {
-        if (!closed) {
-          controller.enqueue(toUint8ArrayChunk(chunk));
-        }
-      };
-      onEnd = () => {
-        if (!closed) {
-          cleanup();
-          controller.close();
-        }
-      };
-      onError = (error: unknown) => {
-        if (!closed) {
-          cleanup();
-          controller.error(error);
-        }
-      };
-      stream.on('data', onData);
-      stream.on('end', onEnd);
-      stream.on('error', onError);
-    },
-    cancel() {
-      cleanup();
-      if (typeof stream.destroy === 'function') {
-        stream.destroy();
-      }
-    },
-  });
+  throw new TypeError(
+    'Vercel Blob: Unsupported Readable stream; expected a Node.js Readable stream or an async iterable stream.',
+  );
 }
 
 function stringToUint8Array(s: string): Uint8Array {

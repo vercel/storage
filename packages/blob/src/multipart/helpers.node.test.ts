@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import { PassThrough, Readable, Transform } from 'node:stream';
 import { inherits } from 'node:util';
 import { runInNewContext } from 'node:vm';
@@ -122,20 +121,18 @@ describe('toReadableStream', () => {
     ).toBe('chunk-1-chunk-2');
   });
 
-  it('falls back to event listeners for legacy streams without Symbol.asyncIterator', async () => {
-    const emitter = new EventEmitter();
-    const legacyDuck = Object.assign(emitter, {
+  it('rejects non-standard duck-typed streams lacking toWeb and Symbol.asyncIterator', async () => {
+    const unsupportedStream = {
       readable: true,
-      pipe: () => emitter,
+      pipe: () => unsupportedStream,
       _read: () => {},
       _readableState: {},
-    });
+    };
 
-    const webStream = await toReadableStream(legacyDuck as unknown as Readable);
-    emitter.emit('data', Buffer.from('event-'));
-    emitter.emit('data', 'stream');
-    emitter.emit('end');
-
-    expect(await readStreamToString(webStream)).toBe('event-stream');
+    await expect(
+      toReadableStream(unsupportedStream as unknown as Readable),
+    ).rejects.toThrow(
+      'Vercel Blob: Unsupported Readable stream; expected a Node.js Readable stream or an async iterable stream.',
+    );
   });
 });

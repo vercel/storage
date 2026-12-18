@@ -1,5 +1,11 @@
 # @vercel/blob
 
+## 3.0.0
+
+### Major Changes
+
+- 58601d7: Require Node.js 22 or later. `@vercel/oidc` 6.0.4 requires Node.js 22, and Blob now uses it so that local project token refresh works with DPoP logins in the Vercel CLI.
+
 ## 2.9.0
 
 ### Minor Changes

@@ -516,6 +516,28 @@ describe('createClient', () => {
       (readFile as jest.Mock).mockClear();
     });
 
+    describe('when there is no embedded copy', () => {
+      it('reads the layer copy', async () => {
+        (readFile as jest.Mock).mockImplementationOnce(() =>
+          Promise.reject(new Error('ENOENT')),
+        );
+
+        const edgeConfig = createClient(process.env.EDGE_CONFIG);
+        await expect(edgeConfig.get('foo')).resolves.toEqual('bar');
+        expect(fetchMock).toHaveBeenCalledTimes(0);
+        expect(readFile).toHaveBeenNthCalledWith(
+          1,
+          '/var/task/___vc/global-config/ecfg-1.json',
+          'utf-8',
+        );
+        expect(readFile).toHaveBeenNthCalledWith(
+          2,
+          '/opt/edge-config/ecfg-1.json',
+          'utf-8',
+        );
+      });
+    });
+
     describe('get(key)', () => {
       describe('when item exists', () => {
         it('should return the value', async () => {
@@ -524,7 +546,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -537,7 +559,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -577,7 +599,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -590,7 +612,7 @@ describe('createClient', () => {
           expect(fetchMock).toHaveBeenCalledTimes(0);
           expect(readFile).toHaveBeenCalledTimes(1);
           expect(readFile).toHaveBeenCalledWith(
-            '/opt/edge-config/ecfg-1.json',
+            '/var/task/___vc/global-config/ecfg-1.json',
             'utf-8',
           );
         });
@@ -604,7 +626,7 @@ describe('createClient', () => {
         expect(fetchMock).toHaveBeenCalledTimes(0);
         expect(readFile).toHaveBeenCalledTimes(1);
         expect(readFile).toHaveBeenCalledWith(
-          '/opt/edge-config/ecfg-1.json',
+          '/var/task/___vc/global-config/ecfg-1.json',
           'utf-8',
         );
       });
@@ -622,7 +644,7 @@ describe('createClient', () => {
       // returns undefined as file does not exist
       expect(readFile).toHaveBeenCalledTimes(1);
       expect(readFile).toHaveBeenCalledWith(
-        '/opt/edge-config/ecfg-1.json',
+        '/var/task/___vc/global-config/ecfg-1.json',
         'utf-8',
       );
 
@@ -639,6 +661,42 @@ describe('createClient', () => {
           }),
         },
       );
+    });
+  });
+
+  describe('when running during a build with VERCEL_SNAPSHOTS_DIR', () => {
+    beforeAll(() => {
+      process.env.VERCEL_SNAPSHOTS_DIR = '/tmp/snapshots';
+    });
+
+    afterAll(() => {
+      delete process.env.VERCEL_SNAPSHOTS_DIR;
+    });
+
+    beforeEach(() => {
+      (readFile as jest.Mock).mockClear();
+    });
+
+    it('reads the snapshot instead of fetching', async () => {
+      const edgeConfig = createClient(process.env.EDGE_CONFIG);
+      await expect(edgeConfig.get('foo')).resolves.toEqual('bar');
+      expect(fetchMock).toHaveBeenCalledTimes(0);
+      expect(readFile).toHaveBeenCalledTimes(1);
+      expect(readFile).toHaveBeenCalledWith(
+        '/tmp/snapshots/global-config/ecfg-1.json',
+        'utf-8',
+      );
+    });
+
+    it('fetches when there is no snapshot', async () => {
+      (readFile as jest.Mock).mockImplementationOnce(() =>
+        Promise.reject(new Error('ENOENT')),
+      );
+      fetchMock.mockResponseOnce(JSON.stringify('fetched'));
+
+      const edgeConfig = createClient(process.env.EDGE_CONFIG);
+      await expect(edgeConfig.get('foo')).resolves.toEqual('fetched');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 });

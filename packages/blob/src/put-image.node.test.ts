@@ -1,4 +1,8 @@
-import { type Interceptable, MockAgent, setGlobalDispatcher } from 'undici';
+import {
+  type Interceptable,
+  MockAgent,
+  setGlobalDispatcher,
+} from '../jest/mock-fetch';
 import { putImage } from './index';
 
 const BLOB_API_URL_AGENT = 'https://vercel.com';

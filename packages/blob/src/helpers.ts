@@ -2,13 +2,9 @@
 // this is why it's not exported from index/client
 
 import type { Readable } from 'node:stream';
-import { isNodeProcess } from 'is-node-process';
-import type { RequestInit, Response } from 'undici';
 import { isNodeJsReadableStream } from './multipart/helpers';
 import type { PutBody } from './put-helpers';
 import { getVercelOidcToken } from './vercel-oidc-token';
-
-export { bytes } from './bytes';
 
 const defaultVercelBlobApiUrl = 'https://vercel.com/api/blob';
 
@@ -380,38 +376,62 @@ export function isPlainObject(value: unknown): boolean {
 
 export const disallowedPathnameCharacters = ['//'];
 
+let cachedRequestDuplexSupport: boolean | undefined;
+
+export function supportsRequestDuplex(): boolean {
+  if (cachedRequestDuplexSupport !== undefined) {
+    return cachedRequestDuplexSupport;
+  }
+
+  try {
+    let duplexAccessed = false;
+
+    const hasContentType = new Request('https://vercel.com', {
+      body: new ReadableStream(),
+      method: 'POST',
+      // @ts-expect-error -- TypeScript doesn't yet have duplex but it's in the spec: https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1729
+      get duplex() {
+        duplexAccessed = true;
+        return 'half';
+      },
+    }).headers.has('Content-Type');
+
+    cachedRequestDuplexSupport = duplexAccessed && !hasContentType;
+  } catch {
+    cachedRequestDuplexSupport = false;
+  }
+
+  return cachedRequestDuplexSupport;
+}
+
+function isLocalhostUrl(url: string): boolean {
+  return (
+    url.startsWith('http://localhost') ||
+    url.startsWith('http://127.0.0.1') ||
+    url.startsWith('http://[::1]')
+  );
+}
+
+function isBrowserLikeContext(): boolean {
+  return (
+    typeof window !== 'undefined' ||
+    typeof (globalThis as { importScripts?: unknown }).importScripts ===
+      'function'
+  );
+}
+
 // Chrome: implemented https://developer.chrome.com/docs/capabilities/web-apis/fetch-streaming-requests
 // Microsoft Edge: implemented (Chromium)
 // Firefox: not implemented, BOO!! https://bugzilla.mozilla.org/show_bug.cgi?id=1469359
 // Safari: not implemented, BOO!! https://github.com/WebKit/standards-positions/issues/24
-export const supportsRequestStreams = (() => {
-  // The next line is mostly for Node.js 16 to avoid trying to do new Request() as it's not supported
-  // TODO: Can be removed when Node.js 16 is no more required internally
-  if (isNodeProcess()) {
-    return true;
-  }
-
-  const apiUrl = getApiUrl();
-
-  // Localhost generally doesn't work with HTTP 2 so we can stop here
-  if (apiUrl.startsWith('http://localhost')) {
+export function supportsRequestStreams(): boolean {
+  // Browsers and Web Workers don't support fetch streaming requests over HTTP/1.1 localhost
+  if (isBrowserLikeContext() && isLocalhostUrl(getApiUrl())) {
     return false;
   }
 
-  let duplexAccessed = false;
-
-  const hasContentType = new Request(getApiUrl(), {
-    body: new ReadableStream(),
-    method: 'POST',
-    // @ts-expect-error -- TypeScript doesn't yet have duplex but it's in the spec: https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1729
-    get duplex() {
-      duplexAccessed = true;
-      return 'half';
-    },
-  }).headers.has('Content-Type');
-
-  return duplexAccessed && !hasContentType;
-})();
+  return supportsRequestDuplex();
+}
 
 /**
  * The API base URL set by the user, or null when talking to production.
@@ -499,8 +519,10 @@ export const createChunkTransformStream = (
 
 export function isReadableStream(value: PutBody): value is ReadableStream {
   return (
-    globalThis.ReadableStream && // TODO: Can be removed once Node.js 16 is no more required internally
-    value instanceof ReadableStream
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as ReadableStream).getReader === 'function' &&
+    typeof (value as ReadableStream).cancel === 'function'
   );
 }
 

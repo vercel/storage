@@ -251,6 +251,36 @@ describe('client uploads', () => {
       });
     });
 
+    it('rejects non-hex and odd-length callback signatures with BlobError', async () => {
+      const token = 'vercel_blob_client_123456789_TEST_TOKEN';
+      const body = {
+        type: 'blob.upload-completed' as const,
+        payload: {
+          blob: { pathname: 'newfile.txt' } as PutBlobResult,
+          tokenPayload: 'custom-metadata',
+        },
+      };
+      const validSig = createHmac('sha256', token)
+        .update(JSON.stringify(body))
+        .digest('hex');
+      // Replace a hex byte starting with '0' (or 'a') with non-hex 'az' that parseInt(..., 16) would misparse
+      const forgedSig = `${validSig.slice(0, 62)}zz`;
+
+      for (const badSig of [forgedSig, 'abc', 'a'.repeat(63)]) {
+        await expect(
+          handleUpload({
+            token,
+            request: {
+              headers: { 'x-vercel-signature': badSig },
+            } as unknown as IncomingMessage,
+            body,
+            onBeforeGenerateToken: async () => ({}),
+            onUploadCompleted: async () => {},
+          }),
+        ).rejects.toThrow('Vercel Blob: Invalid callback signature');
+      }
+    });
+
     it('uses clientPayload for tokenPayload by default', async () => {
       const token =
         'vercel_blob_rw_12345fakeStoreId_30FakeRandomCharacters12345678';

@@ -1,4 +1,3 @@
-import throttle from 'throttleit';
 import { requestApi } from './api';
 import type { CommonCreateBlobOptions, WithUploadProgress } from './helpers';
 import { BlobError, isPlainObject } from './helpers';
@@ -17,6 +16,7 @@ import {
   toPutBlobResult,
   validateOptimizeImageSourceContentType,
 } from './put-helpers';
+import { throttle } from './throttle';
 
 export interface PutCommandOptions
   extends CommonCreateBlobOptions,
@@ -123,20 +123,25 @@ export function createPutMethod<TOptions extends PutCommandOptions>({
 
     const params = new URLSearchParams({ pathname });
 
-    const response = await requestApi<PutBlobApiResponse>(
-      `/?${params.toString()}`,
-      {
-        method: 'PUT',
-        body,
-        headers,
-        signal: options.abortSignal,
-      },
-      {
-        ...optionsWithPresignedUrlPayload,
-        onUploadProgress,
-      },
-    );
+    try {
+      const response = await requestApi<PutBlobApiResponse>(
+        `/?${params.toString()}`,
+        {
+          method: 'PUT',
+          body,
+          headers,
+          signal: options.abortSignal,
+        },
+        {
+          ...optionsWithPresignedUrlPayload,
+          onUploadProgress,
+        },
+      );
 
-    return toPutBlobResult(response);
+      return toPutBlobResult(response);
+    } catch (error) {
+      onUploadProgress?.cancel();
+      throw error;
+    }
   };
 }

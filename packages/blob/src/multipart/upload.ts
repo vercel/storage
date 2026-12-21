@@ -133,10 +133,38 @@ export async function uploadPart({
 // In other environments, we can afford to be more aggressive
 const maxConcurrentUploads = typeof window !== 'undefined' ? 6 : 8;
 
-// 5MB is the minimum part size accepted by Vercel Blob, but we set our default part size to 8mb like the aws cli
-const partSizeInBytes = 8 * 1024 * 1024;
+// 5 MiB is the minimum part size accepted by Vercel Blob, but we set our default part size to 8 MiB like the aws cli
+export const DEFAULT_PART_SIZE_IN_BYTES = 8 * 1024 * 1024;
 
-const maxBytesInMemory = maxConcurrentUploads * partSizeInBytes * 2;
+// S3 and R2 limit multipart uploads to 10,000 parts and 5 GiB per part
+export const MAX_PARTS = 10_000;
+export const MAX_PART_SIZE_IN_BYTES = 5 * 1024 * 1024 * 1024;
+export const MAX_MULTIPART_UPLOAD_SIZE_IN_BYTES =
+  MAX_PARTS * MAX_PART_SIZE_IN_BYTES;
+
+const defaultMaxBytesInMemory =
+  maxConcurrentUploads * DEFAULT_PART_SIZE_IN_BYTES * 2;
+
+export function computePartSizeInBytes(totalToLoad: number): number {
+  if (!(totalToLoad > 0)) {
+    return DEFAULT_PART_SIZE_IN_BYTES;
+  }
+
+  if (totalToLoad > MAX_MULTIPART_UPLOAD_SIZE_IN_BYTES) {
+    throw new BlobError(
+      `Body size of ${totalToLoad} bytes exceeds the maximum multipart upload size of ${MAX_MULTIPART_UPLOAD_SIZE_IN_BYTES} bytes`,
+    );
+  }
+
+  return Math.max(
+    DEFAULT_PART_SIZE_IN_BYTES,
+    Math.ceil(totalToLoad / MAX_PARTS),
+  );
+}
+
+export function computeMaxBytesInMemory(partSizeInBytes: number): number {
+  return Math.max(defaultMaxBytesInMemory, partSizeInBytes * 2);
+}
 
 interface UploadPartApiResponse {
   etag: string;
@@ -169,6 +197,8 @@ export function uploadAllParts({
   const internalAbortController = new AbortController();
 
   return new Promise((resolve, reject) => {
+    const partSizeInBytes = computePartSizeInBytes(totalToLoad);
+    const maxBytesInMemory = computeMaxBytesInMemory(partSizeInBytes);
     const partsToUpload: BlobUploadPart[] = [];
     const completedParts: Part[] = [];
     const reader = stream.getReader();

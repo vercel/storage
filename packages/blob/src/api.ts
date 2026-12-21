@@ -290,6 +290,16 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+// A fired AbortSignal.timeout() keeps its TimeoutError so callers can tell it from a manual abort.
+function getTimeoutReason(signal?: AbortSignal | null): Error | undefined {
+  const reason: unknown = signal?.aborted ? signal.reason : undefined;
+  return typeof reason === 'object' &&
+    reason !== null &&
+    (reason as Error).name === 'TimeoutError'
+    ? (reason as Error)
+    : undefined;
+}
+
 function isTypeError(error: unknown): error is Error {
   return (
     error instanceof TypeError ||
@@ -399,7 +409,12 @@ export async function requestApi<TResponse>(
               : undefined,
           });
         } catch (error) {
-          // if the request was aborted, don't retry
+          // if the request was aborted or timed out, don't retry
+          const timeoutReason = getTimeoutReason(init.signal);
+          if (timeoutReason) {
+            bail(timeoutReason);
+            return;
+          }
           if (isAbortError(error) || init.signal?.aborted) {
             bail(new BlobRequestAbortedError());
             return;
@@ -452,6 +467,10 @@ export async function requestApi<TResponse>(
       },
     );
   } catch (error) {
+    const timeoutReason = getTimeoutReason(init.signal);
+    if (timeoutReason) {
+      throw timeoutReason;
+    }
     if (isAbortError(error) || init.signal?.aborted) {
       throw new BlobRequestAbortedError();
     }

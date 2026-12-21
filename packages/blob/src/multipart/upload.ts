@@ -111,7 +111,7 @@ export async function uploadPart({
   );
 
   function handleAbort(): void {
-    internalAbortController.abort();
+    internalAbortController.abort(options.abortSignal?.reason);
   }
 
   if (options.abortSignal?.aborted) {

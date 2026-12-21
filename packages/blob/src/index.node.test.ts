@@ -1026,6 +1026,17 @@ describe('blob client', () => {
         await promise;
       }).rejects.toThrow(BlobRequestAbortedError);
     });
+
+    it.each(
+      table,
+    )('keeps TimeoutError from a timed out signal: %s', async (_, operation) => {
+      const controller = new AbortController();
+      const promise = operation(controller.signal);
+
+      controller.abort(new DOMException('timed out', 'TimeoutError'));
+
+      await expect(promise).rejects.toMatchObject({ name: 'TimeoutError' });
+    });
   });
 
   // Some folks are trying to upload plain objects which cannot work, example: https://github.com/vercel/storage/issues/637

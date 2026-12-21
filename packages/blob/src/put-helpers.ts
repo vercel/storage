@@ -2,7 +2,11 @@ import type { Readable } from 'node:stream';
 import { MAXIMUM_PATHNAME_LENGTH } from './api';
 import type { ClientCommonCreateBlobOptions } from './client';
 import type { CommonCreateBlobOptions, PresignedUrlPayload } from './helpers';
-import { BlobError, disallowedPathnameCharacters } from './helpers';
+import {
+  BlobError,
+  disallowedPathnameCharacters,
+  toStrongEtag,
+} from './helpers';
 
 /**
  * Options to optimize an image through Vercel Image Optimization before
@@ -215,7 +219,7 @@ export function createPutHeaders<TOptions extends CommonPutCommandOptions>(
       );
     }
 
-    headers[putOptionHeaderMap.ifMatch] = options.ifMatch;
+    headers[putOptionHeaderMap.ifMatch] = toStrongEtag(options.ifMatch);
     // Implicitly enable allowOverwrite when ifMatch is set and allowOverwrite
     // was not explicitly provided, to prevent the server from sending
     // conflicting If-Match + If-None-Match headers to S3.

@@ -1,6 +1,10 @@
 import { MAXIMUM_PATHNAME_LENGTH, requestApi } from './api';
 import type { CommonCreateBlobOptions } from './helpers';
-import { BlobError, disallowedPathnameCharacters } from './helpers';
+import {
+  BlobError,
+  disallowedPathnameCharacters,
+  toStrongEtag,
+} from './helpers';
 
 export type RenameCommandOptions = CommonCreateBlobOptions;
 
@@ -84,7 +88,7 @@ export async function rename(
   }
 
   if (options.ifMatch) {
-    headers['x-if-match'] = options.ifMatch;
+    headers['x-if-match'] = toStrongEtag(options.ifMatch);
   }
 
   if (options.ttlDays !== undefined) {

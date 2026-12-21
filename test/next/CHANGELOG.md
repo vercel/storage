@@ -1,5 +1,12 @@
 # vercel-storage-integration-test-suite
 
+## 0.3.33
+
+### Patch Changes
+
+- Updated dependencies [a102b60]
+  - @vercel/blob@3.0.1
+
 ## 0.3.32
 
 ### Patch Changes

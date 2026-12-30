@@ -22,7 +22,6 @@ const config: PlaywrightTestConfig = {
   timeout: 30 * 1000,
   // Test directory
   testDir: path.join(__dirname, 'test'),
-  testMatch: process.env.PLAYWRIGHT_TEST_MATCH,
   // If a test fails, retry it additional 2 times
   retries: 5,
   // Artifacts folder where screenshots, videos, and traces are stored.
@@ -52,41 +51,32 @@ const config: PlaywrightTestConfig = {
       : undefined,
   },
 
-  projects: process.env.PLAYWRIGHT_PROJECT
-    ? [
-        {
-          name: process.env.PLAYWRIGHT_PROJECT,
-          use: {
-            ...devices[process.env.PLAYWRIGHT_PROJECT],
-          },
-        },
-      ]
-    : [
-        {
-          name: 'Desktop Chrome',
-          use: {
-            ...devices['Desktop Chrome'],
-          },
-        },
-        {
-          name: 'Desktop Firefox',
-          use: {
-            ...devices['Desktop Firefox'],
-          },
-        },
-        {
-          name: 'Desktop Safari',
-          use: {
-            ...devices['Desktop Safari'],
-          },
-        },
-        {
-          name: 'Desktop Edge',
-          use: {
-            ...devices['Desktop Edge'],
-          },
-        },
-      ],
+  projects: [
+    {
+      name: 'Desktop Chrome',
+      use: {
+        ...devices['Desktop Chrome'],
+      },
+    },
+    {
+      name: 'Desktop Firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+      },
+    },
+    {
+      name: 'Desktop Safari',
+      use: {
+        ...devices['Desktop Safari'],
+      },
+    },
+    {
+      name: 'Desktop Edge',
+      use: {
+        ...devices['Desktop Edge'],
+      },
+    },
+  ],
 };
 
 export default config;

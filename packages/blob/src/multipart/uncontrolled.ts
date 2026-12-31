@@ -5,7 +5,7 @@ import type { PutBlobResult, PutBody } from '../put-helpers';
 import { completeMultipartUpload } from './complete';
 import { createMultipartUpload } from './create';
 import { toReadableStream } from './helpers';
-import { uploadAllParts } from './upload';
+import { computePartSizeInBytes, uploadAllParts } from './upload';
 
 // this automatically slices the body into parts and uploads all of them as multiple parts
 export async function uncontrolledMultipartUpload(
@@ -21,6 +21,8 @@ export async function uncontrolledMultipartUpload(
     onUploadProgress: undefined,
   };
 
+  const totalToLoad = computeBodyLength(body);
+
   // For bodies with a known size (Blob, File, Buffer, etc.) enforce
   // maximumSizeInBytes client-side before starting the upload. This avoids
   // creating a multipart upload that will ultimately fail.
@@ -28,12 +30,15 @@ export async function uncontrolledMultipartUpload(
   if (
     options.maximumSizeInBytes !== undefined &&
     !isStream(body) &&
-    computeBodyLength(body) > options.maximumSizeInBytes
+    totalToLoad > options.maximumSizeInBytes
   ) {
     throw new BlobError(
-      `Body size of ${computeBodyLength(body)} bytes exceeds the maximum allowed size of ${options.maximumSizeInBytes} bytes`,
+      `Body size of ${totalToLoad} bytes exceeds the maximum allowed size of ${options.maximumSizeInBytes} bytes`,
     );
   }
+
+  // Validate against multipart protocol limits before creating an upload.
+  computePartSizeInBytes(totalToLoad);
 
   // Step 1: Start multipart upload
   const createMultipartUploadResponse = await createMultipartUpload(
@@ -42,7 +47,6 @@ export async function uncontrolledMultipartUpload(
     optionsWithoutOnUploadProgress,
   );
 
-  const totalToLoad = computeBodyLength(body);
   const stream = await toReadableStream(body);
 
   // Step 2: Upload parts one by one
